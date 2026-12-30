@@ -1,0 +1,20 @@
+{
+  "id": "codeledger",
+  "name": "CodeLedger",
+  "description": "Scans a project's code so agents can look up functions and what depends on them, and runs coding jobs that are tested against a scope",
+  "requirements": {
+    "paseo": ">=0.23.0"
+  },
+  "build": [
+    [
+      "npm",
+      "ci",
+      "--omit=dev",
+      "--ignore-scripts"
+    ],
+    [
+      "node",
+      "scripts/mark-install.mjs"
+    ]
+  ]
+}

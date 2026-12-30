@@ -1,0 +1,36 @@
+{
+  "name": "paseo-codeledger",
+  "version": "0.1.0",
+  "description": "Scans a project's code so agents can look up functions and what depends on them, and runs coding jobs that are tested against a scope",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MrOldenburg/paseo-codeledger.git"
+  },
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test server/*.test.ts",
+    "postinstall": "node scripts/mark-install.mjs"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "2.0.1-r.2",
+    "@sourcegraph/scip-python": "0.6.8",
+    "@sourcegraph/scip-typescript": "0.6.2",
+    "@tree-sitter-grammars/tree-sitter-lua": "0.4.1",
+    "tree-sitter-bash": "0.25.1",
+    "tree-sitter-wasms": "0.1.13",
+    "web-tree-sitter": "0.25.10"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.23.0",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/node": "^20.9.0",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}

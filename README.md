@@ -1,0 +1,135 @@
+# CodeLedger
+
+A [Paseo](https://paseo.sh) plugin that keeps a record of your code: what each function does, what depends on it, and the proof that a change works.
+
+- **Code lookup.** CodeLedger scans a project and records every function, its versions and its callers. Agents working in that folder get a read-only `ledger_code` tool, so they can look up a function instead of reading whole files.
+- **Notes.** Claude or a model on your own computer can write what each function does, why it exists and what to watch out for. A local model can also renew those notes when the code changes.
+- **Coding jobs.** You approve a scope and an agent writes the tests and the code. CodeLedger runs the tests itself and sends the agent back if they fail, up to three tries. The agent then documents what it built.
+
+## Install
+
+```sh
+paseo plugin add git:MrOldenburg/paseo-codeledger
+```
+
+This downloads about 275 MB of dependencies, including the database, so there is nothing else to set up. Plugins aren't sandboxed: they run with your account's access, so read the code first if you're unsure.
+
+If Paseo says plugins are off, turn on **Enable plugins** under **Settings > Plugins** first.
+
+To update it later, run `paseo plugin update codeledger`. To remove it, run `paseo plugin remove codeledger`.
+
+## How to use it
+
+### 1. Add a project
+
+Open the project in Paseo and click the **CodeLedger** button at the top of its workspace. What happens next depends on the folder:
+
+- **A git project** is added by itself.
+- **A folder that holds several git projects** shows a list of them. Click **Add** next to the one you want, and it opens when it's ready.
+- **Any other folder** has an **Add this project** button.
+
+You can also add projects without opening them: open **CodeLedger** from the Paseo sidebar and click the gear. Your other Paseo projects are listed there with an **Add** button, and you can type any other folder.
+
+If you remove a project from CodeLedger, opening it doesn't add it again until you say so.
+
+Scanning uses no AI and doesn't edit your code. After this, the project is scanned again by itself when its code changes.
+
+### 2. Chat as usual
+
+Start a Paseo chat in the project's own folder. Chats in a folder above it don't get the lookup. The agent is told to look functions up in CodeLedger, so you don't have to ask for it. Above the chat box, **CodeLedger on** shows that it's active. Click it to turn the lookup off for that chat.
+
+The **CodeLedger** button at the top of a workspace opens it beside the chat. **In this chat** then shows which functions the agent looked at or changed. You can also click a function's name in a message to open it.
+
+### 3. Find a function
+
+On **Home**, type a function's name. Once it has a note, words that describe what it does work too. Open a function to see its note, code and history, plus:
+
+- **What a change affects:** everything that depends on it, directly or through other functions.
+- **How it leads to another function:** the chain of calls between two functions.
+
+### 4. Write notes (optional)
+
+A note says what a function does, why it exists and what to watch out for.
+
+- **With Claude:** under **Code**, open a folder or file and click **Write notes for this file** or **Write notes for this folder**. Choose a Claude model and how many files to do, then click **Write them**. This counts toward your Claude plan's limits.
+- **With a local model:** click the gear. Under **Model on this PC**, enter the server's address, click **Find models**, choose one and click **Save**. Then click **Write the missing notes** on **Home**.
+
+With a local model you can also ask questions about the project in the search box on **Home**. It renews notes by itself when code changes, unless you turn off **Write notes by itself**.
+
+### 5. Run a coding job
+
+A job edits the files in your project folder, and stopping it doesn't undo those edits. **Commit your work first.**
+
+1. Under **Jobs**, click **+ New job** and choose **Change something**.
+2. Say what should be done, choose a model and click **Start job**.
+3. Read the scope: what will be true at the end, and how each item is checked. Click **Approve scope**, or write a note and click **Reject scope**.
+4. Wait. The agent writes the tests and the code, and CodeLedger runs the tests. If they still fail after three tries, the job stops and says which items failed.
+5. If something can't be tested automatically, you're asked to check it. Mark it right or wrong.
+6. Read the finished document, with the test results, under **Jobs**.
+
+Paseo notifies you when it's your turn. If your plan's limit is reached, the job pauses. Click **Resume job** when the limit has reset.
+
+## Requirements
+
+| For | You need |
+|---|---|
+| Everything | Paseo 0.23.0 or later, with plugins enabled, and `npm` and `git` on the computer that runs it |
+| Operating system | Linux. macOS is untested, and Windows isn't supported. |
+| Jobs and notes with Claude | Claude Code, signed in with a Claude plan |
+| Jobs and notes with a local model | A server with the OpenAI chat API, such as Ollama, LM Studio or llama.cpp |
+| Exact callers in TypeScript | A `tsconfig.json` in the project |
+| Exact callers in Rust | `rust-analyzer` |
+| Unity projects | The project's Unity version in `~/Unity` or `~/Unity/Hub/Editor`, and a project that has compiled once |
+
+CodeLedger won't start a Claude job if a setting that bills per token is active, such as `ANTHROPIC_API_KEY`.
+
+## Languages
+
+JavaScript, TypeScript, Python, Rust, Go, Java, Kotlin, Scala, C, C++, C#, PHP, Ruby, Swift, Dart, Lua and Bash.
+
+Callers are exact in TypeScript, Python, Rust and Unity C#. Elsewhere, or if the language's tool fails, they are matched by name, which can miss some or add wrong ones. The scan result says when that happened.
+
+## Settings
+
+**Local model:** until you choose one, nothing local runs. These are optional:
+
+- **Start command:** CodeLedger runs it when the server is needed, and stops the server after 10 idle minutes.
+- **Free memory needed (GB):** CodeLedger won't start the model by itself with less than this.
+- **Coding agent:** a Paseo provider and model that runs an agent on that server. Without it, a local model can't do jobs that change code.
+
+**Approving documents:** you always approve a job's scope, and any check a test can't make. Finished documents are approved automatically and marked as unread. To approve each one yourself, set `CODELEDGER_APPROVAL=person` in the environment Paseo runs in, then restart Paseo.
+
+## Your data
+
+Everything is stored in one file that CodeLedger creates by itself: `~/.local/share/codeledger/codeledger.duckdb`. It holds copies of your code, including old versions.
+
+- **Removing a project** in CodeLedger's settings deletes its notes, documents and job history for good. Your code stays as it is.
+- **Removing the plugin** leaves the file, so your records are there if you install it again. Delete the folder to erase them.
+
+Code and prompts go to the agent provider you use, and to the local model address if you set one. CodeLedger sends nothing anywhere else.
+
+## Limits
+
+- A job is only as good as its tests. A weak test gives a false pass.
+- Scanning a Rust project runs `rust-analyzer`, which can run the project's build scripts. Only open CodeLedger in code you trust.
+- Calls through events, timers or shared data aren't followed.
+- Only one job can run in a project folder at a time.
+- Unity projects with `.asmdef` files are refused, and C# outside `Assets` isn't read.
+- The record isn't a security barrier. Agents run under your account and could reach the file.
+
+## Development
+
+```sh
+git clone https://github.com/MrOldenburg/paseo-codeledger.git
+cd paseo-codeledger
+npm install
+npm run typecheck
+npm test
+paseo plugin install "$PWD"
+```
+
+After a change, run `paseo plugin reload codeledger`. If you move the folder, run `npm install` again. [docs/design.md](docs/design.md) explains how it works.
+
+## License
+
+[MIT](LICENSE)
