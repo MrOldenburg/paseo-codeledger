@@ -1,8 +1,16 @@
-CodeLedger keeps a record of a project's code: what each function does, what depends on it, and the proof that a change works.
+CodeLedger documents a project's code while it is being written: what each function does, how it connects to the rest, and how it changed.
+
+## Why
+
+- **Visibility.** Agents change code faster than anyone can follow. The record is kept as part of the work, not afterwards.
+- **Less searching.** The main model can look up what is already known instead of finding it out again in every chat. In two test questions about how code works, that took about a third fewer tokens. For finding a bug it made little difference. The repository has all results.
+- **Each model does what it is good at.** Your main model writes the code. A local model documents it in the background, so the main model has less to research and less to guess.
 
 ## How it works
 
 It scans a project folder and records every function, its versions and its callers. Agents working in that folder get a read-only lookup tool, so they can ask about a function instead of reading whole files. The scan is repeated when the code changes.
+
+With a local model set up, notes on changed functions are renewed in the background. A full pass reads the whole project in the order of its calls and writes how it fits together.
 
 It can also run coding jobs in fixed steps. You approve a scope, an agent writes the tests and the code, and CodeLedger runs the tests itself. A failed build goes back to the agent, up to three tries. The agent then documents what it built.
 
@@ -32,6 +40,7 @@ It can also run coding jobs in fixed steps. You approve a scope, an agent writes
 
 ## Limits
 
+- Notes are written by a model and can be wrong.
 - A job is only as good as its tests.
 - Finished documents are approved automatically unless you change that. Scopes always wait for you.
 - Callers are exact in TypeScript, Python, Rust and Unity C#. In other languages they are matched by name.

@@ -1,9 +1,44 @@
 # CodeLedger
 
-A [Paseo](https://paseo.sh) plugin that keeps a record of your code: what each function does, what depends on it, and the proof that a change works.
+A [Paseo](https://paseo.sh) plugin that documents your code while it is being written: what each function does, how it connects to the rest, and how it changed.
+
+## Why it exists
+
+**To make the work of coding agents visible.** Agents change code faster than anyone can follow, and documentation written afterwards is late, incomplete or never done. CodeLedger keeps the record as part of the work. After each agent turn it records what changed, as a new version with its links to other code. Once things are quiet for two minutes, a local model renews the notes on it.
+
+**To leave the main model less to search for.** A coding agent usually starts by searching and reading files to find out how things work, and does so again in the next chat. With CodeLedger it can look up the function, its callers and its notes instead.
+
+## The smart model codes, the local model documents
+
+A common setup has the smart model direct the work while a local model writes the code and reports back. CodeLedger turns that around:
+
+| | Common setup | CodeLedger |
+|---|---|---|
+| **Main model** | Plans, hands out work, reads reports | Writes the code |
+| **Local model** | Writes the code | Documents it in the background |
+
+Your code is still written by your best model, with all of its ability. The local model does the heavy, repetitive reading: it explains each function and how the parts fit together, and keeps that up to date. The main model gets that knowledge when it asks for it, so it has less to research and less to guess.
+
+The facts don't depend on either model. Functions, versions and links come from a scan of the code, and test results from running the tests.
+
+A local model is optional. Without one, the scan and the lookup work the same, and Claude can write the notes.
+
+## Does it save tokens?
+
+On questions about how code works, so far yes. On everything, no.
+
+| Question to Claude Sonnet 5.6 | Tokens | Time |
+|---|---|---|
+| How a price is calculated, in a game | **-38%** | 41 s to 36 s |
+| How sign-out works, in a second app | **-29%** | 54 s to 46 s |
+
+That is one run each. In earlier tests, finding who calls a function took 42% fewer tokens, but finding a bug took about the same and listing every place where something happens took 13% more. Whole coding tasks haven't been measured yet. [All results and how they were measured](docs/measurements.md)
+
+## What it does
 
 - **Code lookup.** CodeLedger scans a project and records every function, its versions and its callers. Agents working in that folder get a read-only `ledger_code` tool, so they can look up a function instead of reading whole files.
-- **Notes.** Claude or a model on your own computer can write what each function does, why it exists and what to watch out for. A local model can also renew those notes when the code changes.
+- **Notes.** A model on your own computer, or Claude, writes what each function does, why it exists and what to watch out for. The local model renews those notes when the code changes.
+- **Full pass.** The local model reads the whole project in the order of its calls, and writes how it all fits together.
 - **Coding jobs.** You approve a scope and an agent writes the tests and the code. CodeLedger runs the tests itself and sends the agent back if they fail, up to three tries. The agent then documents what it built.
 
 ## Install
@@ -112,6 +147,7 @@ Code and prompts go to the agent provider you use, and to the local model addres
 
 ## Limits
 
+- Notes are written by a model and can be wrong. The local model checks each one against the code once, but nobody else does unless you read them.
 - A job is only as good as its tests. A weak test gives a false pass.
 - Scanning a Rust project runs `rust-analyzer`, which can run the project's build scripts. Only open CodeLedger in code you trust.
 - Calls through events, timers or shared data aren't followed.

@@ -1,7 +1,18 @@
 # How CodeLedger works
 
+## Purpose
+
+CodeLedger makes what agents build visible while they build it, and gives the main model that knowledge back so that it searches less. The roles follow from that:
+
+- **The main model writes the code.** It isn't used as a manager of weaker models.
+- **The local model documents.** It works in the background, between the turns of an agent, and never changes code.
+- **The database joins them.** The local model doesn't report to the main model. It writes to the record, and the main model looks up what it needs.
+
+What this saves is in [measurements.md](measurements.md).
+
 ## Principles
 
+- **The record is made along with the code.** Versions and links are saved after each agent turn, and notes follow once the project is quiet.
 - **The agent explains, CodeLedger measures.** Test results, dates, token counts, changed code and links are recorded by the plugin, never taken from the agent's word.
 - **The process lives in code.** An agent hands in a form to end its step. It never chooses the next one.
 - **History is kept.** Changed code, tests and documents become new versions. Only removing a project deletes its records.

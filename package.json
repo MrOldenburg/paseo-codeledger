@@ -1,7 +1,7 @@
 {
   "name": "paseo-codeledger",
   "version": "0.1.0",
-  "description": "Scans a project's code so agents can look up functions and what depends on them, and runs coding jobs that are tested against a scope",
+  "description": "Documents code while agents write it: what each function does, how it connects and how it changed. A local model keeps the notes, so your main model can code and search less",
   "private": true,
   "license": "MIT",
   "repository": {
