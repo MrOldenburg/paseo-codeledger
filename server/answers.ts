@@ -341,11 +341,13 @@ export function createAnswers(db: Db) {
       tx(async (q) => {
         const [n] = await q(`SELECT count(e.id)::INTEGER AS told, count(*) FILTER (e.id IS NULL)::INTEGER AS missing
           FROM functions f JOIN function_versions v ON v.function_id = f.id AND v.replaced_at IS NULL ${TOLD} WHERE f.project_id = $1 AND f.kind = 'function' AND f.removed_at IS NULL`, [projectId]);
+        const [overview] = await q(`SELECT j.id FROM documents d JOIN jobs j ON j.run_id = d.created_by_run AND j.full_pass
+          WHERE d.project_id = $1 AND d.status = 'approved' AND d.replaced_at IS NULL AND NOT EXISTS (SELECT 1 FROM doc_entries e WHERE e.document_id = d.id) ORDER BY d.id DESC LIMIT 1`, [projectId]);
         const recent = await q(
           `SELECT f.id, f.name, f.file_path AS file, v.version, epoch_ms(v.created_at)::DOUBLE AS at, e.explanation FROM ${CURRENT} ${LATEST_ENTRY}
            WHERE f.project_id = $1 AND f.kind = 'function' AND f.removed_at IS NULL AND (v.version > 1 OR v.created_at > (SELECT min(created_at) FROM functions WHERE project_id = $1) + INTERVAL 1 MINUTE)
            ORDER BY v.created_at DESC, f.id LIMIT 8`, [projectId]);
-        return { told: n!.told as number, missing: n!.missing as number,
+        return { told: n!.told as number, missing: n!.missing as number, overview: (overview?.id ?? null) as number | null,
           recent: recent.map((r) => ({ id: r.id as number, name: r.name as string, file: r.file as string, says: firstSentence(r.explanation as string | null), at: r.at as number, isNew: r.version === 1 })) };
       }),
     /** What these functions do, each in a sentence. */
@@ -507,6 +509,35 @@ export function createAnswers(db: Db) {
         return links.map((l) => rows.get(l.id as number)).filter((r): r is IndexRow => !!r && !isTest(r.file) && !/^tests?\./.test(r.name)).map((r) => ({ ...r, code: tiny.get(r.id) })).filter((r) => r.says || r.code).slice(0, MOST_NEAR);
       }),
 
+
+    /** The newest notes on these functions, in full. */
+    notesOn: (ids: number[]) =>
+      tx(async (q) => (ids.length ? await q(`SELECT f.id, e.explanation FROM ${CURRENT} ${LATEST_ENTRY} WHERE f.id IN (${ids.map(Number).join(", ")}) AND e.id IS NOT NULL ORDER BY f.id`) : []).map((r) => ({ mark: `fn_${r.id}`, text: r.explanation as string }))),
+
+    /** All of a project on a few pages, for a model that says how it fits together: each file, the files it uses and what for, and what its functions do and call. The files with the most ties to others come first. */
+    whole: (projectId: number, most = BOOK) =>
+      tx(async (q) => {
+        const fileOf = new Map((await q("SELECT id, name, kind, file_path FROM functions WHERE project_id = $1 AND removed_at IS NULL", [projectId])).map((r) => [r.id as number, r]));
+        const files = Map.groupBy((await indexRows(q, projectId)).filter((r) => !isTest(r.file)), (r) => r.file);
+        const uses = new Map<string, Map<string, Set<string>>>([...files.keys()].map((f) => [f, new Map()])), ties = new Map<string, number>();
+        const { out } = await graph(q, projectId);
+        for (const [a, called] of out) for (const { id } of called) {
+          const from = fileOf.get(a)!.file_path as string, to = fileOf.get(id)!;
+          if (from === to.file_path || !files.has(from) || !files.has(to.file_path)) continue;
+          const names = uses.get(from)!.get(to.file_path) ?? new Set<string>();
+          if (!names.size) for (const f of [from, to.file_path as string]) ties.set(f, (ties.get(f) ?? 0) + 1);
+          uses.get(from)!.set(to.file_path, names.add(to.kind === "function" ? to.name : "its fields"));
+        }
+        const order = [...files.keys()].sort((a, b) => (ties.get(b) ?? 0) - (ties.get(a) ?? 0) || a.localeCompare(b));
+        const some = (all: string[], n: number, between: string) => all.slice(0, n).join(between) + (all.length > n ? `${between}and ${all.length - n} more` : "");
+        const calls = (id: number) => { const to = (out.get(id) ?? []).map((c) => fileOf.get(c.id)!).filter((c) => c.kind === "function").map((c) => c.name as string); return to.length ? ` Calls: ${some(to, 8, ", ")}` : ""; };
+        const pages = (n: number) => order.map((f) => `### ${f}\nUses: ${[...uses.get(f)!].map(([to, names]) => `${to} (${some([...names], 4, ", ")})`).join("; ") || "no other file"}\n${some(files.get(f)!.map((r) => `- ${r.name}: ${r.says || "no note"}${calls(r.id)}`), n, "\n")}`);
+        // First fewer functions of each file, and only then fewer files.
+        const all = [Infinity, 12, 5].map(pages).find((p) => p.join("\n\n").length <= most) ?? pages(5);
+        let size = 0;
+        const fit = all.filter((p) => (size += p.length + 2) <= most);
+        return `${fit.join("\n\n")}${fit.length < all.length ? `\n\nLeft out, because there wasn't room: ${all.length - fit.length} of ${all.length} files, those with the fewest ties to others.` : ""}`;
+      }),
 
     /** Every file that was scanned. */
     /** The files these functions are in. */

@@ -13,6 +13,8 @@ export const jobView = z.object({
   kind: z.enum(["build", "explain"]),
   model: z.string(),
   stage: z.string(),
+  /** Part of a full pass. */
+  full: z.boolean(),
   /** Files that follow this one by themselves. */
   more: z.number(),
   note: z.string(),
@@ -37,9 +39,11 @@ const ok = z.object({});
 // No `permissions`: all default to Owner-only.
 /** The newest job in full, or the one asked for. */
 export const readJob = defineRpc({ name: "job.read", input: z.object({ id: z.number().optional(), /** The newest of this one. */ project: z.number().optional() }), output: z.object({ job: jobView.nullable(), /** Documents to be read, oldest first. */ waiting: z.array(z.object({ id: z.number(), title: z.string(), project: z.string() })) }) });
+/** What the model on this PC is writing right now: the end of it. Null between two files. */
+export const readWriting = defineRpc({ name: "job.writing", input: z.object({}), output: z.object({ job: z.number(), step: z.enum(["reading", "writing", "checking", "correcting"]), text: z.string() }).nullable() });
 export const startJob = defineRpc({ name: "job.start", input: z.object({ folder: z.string().trim().min(1), task: z.string().trim().min(1), model }), output: z.object({ id: z.number() }) });
 /** Documents existing code. The path is a folder or file in the project; empty is all of it. */
-export const explainCode = defineRpc({ name: "job.explain", input: z.object({ folder: z.string().trim().min(1), path: z.string(), model, files: z.number().int().min(1).max(1000) }), output: z.object({ id: z.number() }) });
+export const explainCode = defineRpc({ name: "job.explain", input: z.object({ folder: z.string().trim().min(1), path: z.string(), model, files: z.number().int().min(1).max(1000), /** Also what has a note, and at the end how it all fits together. Goes on until it is done, whatever the number of files. */ full: z.boolean().optional() }), output: z.object({ id: z.number() }) });
 export const decideJob = defineRpc({
   name: "job.decide",
   input: z.object({ id: z.number(), what: z.enum(["scope", "document", "item", "all documents"]), item: z.string().optional(), approved: z.boolean(), note: z.string().optional() }),

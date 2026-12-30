@@ -54,6 +54,8 @@ A note says what a function does, why it exists and what to watch out for.
 - **With Claude:** under **Code**, open a folder or file and click **Write notes for this file** or **Write notes for this folder**. Choose a Claude model and how many files to do, then click **Write them**. This counts toward your Claude plan's limits.
 - **With a local model:** click the gear. Under **Model on this PC**, enter the server's address, click **Find models**, choose one and click **Save**. Then click **Write the missing notes** on **Home**.
 
+**Full pass:** click **Full pass** on **Home**, or next to a project behind the gear, to have the local model read everything again. It goes from the bottom up: each file comes after the files it uses, and is read together with the notes on what is around it. Every note is renewed. At the end it writes one document on how the whole project fits together, which **How it fits together** on **Home** opens. While the local model works, **Jobs** shows the text as it is written. An old note stays until its new one is approved. If notes are being written already, the full pass takes over.
+
 With a local model you can also ask questions about the project in the search box on **Home**. It renews notes by itself when code changes, unless you turn off **Write notes by itself**.
 
 ### 5. Run a coding job

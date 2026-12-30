@@ -1,17 +1,19 @@
-import { type PluginSurfaceProps, useRpc } from "@getpaseo/plugin/client";
+import { type PluginSurfaceProps, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { browseCode } from "../shared/job";
+import { modelSettings } from "../shared/model";
 import { ago } from "../shared/names";
 import { allowNotes, readScan, removeProject, startScan, waitingNotes } from "../shared/project";
+import { FullPass } from "./home";
 
 const KEY = ["codeledger", "scan"];
 
 export function ScanPanel({ theme }: Pick<PluginSurfaceProps, "theme">) {
   const read = useRpc(readScan);
   const start = useRpc(startScan);
-  const queries = useQueryClient();
+  const queries = useQueryClient(), model = useSettings(modelSettings);
   const browse = useRpc(browseCode);
   const [typed, setTyped] = useState("");
   const scan = useQuery({ queryKey: KEY, queryFn: () => read({}), refetchInterval: (q) => (q.state.data?.running ? 1000 : false) });
@@ -53,6 +55,7 @@ export function ScanPanel({ theme }: Pick<PluginSurfaceProps, "theme">) {
             </View>
           )}
           </View>
+          {leaving !== p.id && model.status === "ready" && model.values.model ? <FullPass theme={theme} folder={p.folder!} /> : null}
           {leaving === p.id ? (
             <View style={[box, { gap: 10, borderColor: theme.colors.statusWarning }]}>
               <Text style={text}>Remove {p.name} from CodeLedger? Its notes, documents and job history are deleted for good. Your code stays as it is.</Text>

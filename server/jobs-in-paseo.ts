@@ -30,6 +30,7 @@ export async function createJobsInPaseo(server: PluginServerContext, db: Db) {
   const first = await stored.read();
   let set: LocalModel = first.status === "ready" ? first.values : modelSettings.schema.parse({});
   const records = createRecords(db);
+  const answers = createAnswers(db);
   const local = createLocal(() => set);
   /** Why a file was last changed. Gone after a restart: then the note says what the code shows. */
   const reasons = new Map<string, string>();
@@ -41,8 +42,10 @@ export async function createJobsInPaseo(server: PluginServerContext, db: Db) {
     async turn(job, message, again, stop) {
       if (job.model === LOCAL && job.kind === "explain")
         return local.turn(job.id, again, async () => {
-          const p = await records.prepareDocument(job.output_id!);
-          return { task: job.task, key: job.split_key!, note: job.note, reason: reasons.get(`${job.project_id}/${job.path}`), before: await records.whyBefore(job.output_id!), functions: p.functions, code: await records.codeToExplain(job.output_id!) };
+          const p = await records.prepareDocument(job.output_id!), ids = p.functions.map((f) => Number(f.mark.slice(3)));
+          if (job.full_pass && !ids.length) return { task: job.task, key: job.split_key!, note: job.note, overview: true, functions: [], code: await answers.whole(job.project_id) };
+          const known = job.full_pass ? { notes: await answers.notesOn(ids), around: (await answers.near(job.project_id, ids)).filter((f) => f.says) } : undefined;
+          return { task: job.task, key: job.split_key!, note: job.note, known, reason: reasons.get(`${job.project_id}/${job.path}`), before: await records.whyBefore(job.output_id!), functions: p.functions, code: await records.codeToExplain(job.output_id!) };
         }, (markdown) => jobs.forms.document(job.id, markdown), stop);
       if (job.model === LOCAL) await local.start(stop);
       else await checkPlan(); // each time: a key set meanwhile would bill per token
@@ -105,7 +108,7 @@ export async function createJobsInPaseo(server: PluginServerContext, db: Db) {
     if (!job) return null;
     const results = job.output_id ? await records.buildResults(job.output_id) : null;
     return {
-      id: job.id, project: job.project, task: job.task, kind: job.kind, model: job.model, stage: job.stage, note: job.note, agentId: job.agent_id, more: job.more ?? 0,
+      id: job.id, project: job.project, task: job.task, kind: job.kind, model: job.model, stage: job.stage, note: job.note, agentId: job.agent_id, full: !!job.full_pass, more: job.more ?? 0,
       scope: job.scope_id && job.kind === "build" ? await records.scope(job.scope_id) : null,
       tests: job.plan ? (JSON.parse(job.plan) as Plan).tests : [],
       tryNumber: job.kind === "build" ? (results?.tryNumber ?? 0) : 0,
@@ -115,7 +118,6 @@ export async function createJobsInPaseo(server: PluginServerContext, db: Db) {
     };
   }
 
-  const answers = createAnswers(db);
   const ask = createAsk({ answers, local, kept: path.join(DATA_DIR, "books.json"), source: async (id) => sourceIn((await records.projects()).find((p) => p.id === id)!.folder) });
   const folderOf = async (id: number) => (await records.projects()).find((p) => p.id === id)!.folder;
   const notes = createNotes({
@@ -148,7 +150,7 @@ export async function createJobsInPaseo(server: PluginServerContext, db: Db) {
   const unsubscribe = stored.subscribe((s) => { if (s.status === "ready") { set = s.values; void catchUp(); } });
   return {
     waitingNotes: () => (set.auto && set.model ? notes.waiting() : []), allowNotes: notes.allow,
-    view, ask, models: local.models,
+    view, ask, models: local.models, writing: local.writing,
     /** After a turn: remembers why, and has the notes renewed when it's quiet. */
     async turned(projectId: number, agentId: string | null, files: string[]) {
       if (!agentId) for (const f of files) reasons.delete(`${projectId}/${f}`); // nobody said why, and what was said earlier was about something else
@@ -208,10 +210,11 @@ export async function createJobsInPaseo(server: PluginServerContext, db: Db) {
       const found = await answers.path((await answers.card(from)).projectId, `fn_${from}`, `fn_${to}`);
       return found && { back: found.back, chain: found.chain.map((n, i) => ({ id: n.id, name: n.name, file: n.file, says: n.says, call: found.chain[i + 1] ? `${n.by.startsWith("web ") ? `${n.by.slice(4)}  ` : ""}${callIn(n.code, found.chain[i + 1]!.name, n.by)[0] ?? ""}` : "" })) };
     },
-    async explain(j: { folder: string; path: string; model: string; files: number }) {
+    async explain(j: { folder: string; path: string; model: string; files: number; full?: boolean }) {
+      if (j.full && (j.model !== LOCAL || j.path)) throw new Error("A full pass is for a whole project, with the model on this PC");
       if (j.model !== LOCAL) await checkPlan();
       const folder = await realpath(j.folder);
-      return jobs.explain({ ...j, folder, name: path.basename(folder) });
+      return jobs.explain({ ...j, files: j.full ? 1_000_000 : j.files, folder, name: path.basename(folder) });
     },
     async start(j: { folder: string; task: string; model: string }) {
       if (j.model !== LOCAL) await checkPlan();

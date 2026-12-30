@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { openDb } from "./db.ts";
 import { listValue } from "./duckdb.ts";
@@ -13,4 +16,23 @@ test("an empty list can be asked for and stored", async () => {
     assert.deepEqual(await q("SELECT len(tags)::INTEGER AS n FROM t ORDER BY t.n"), [{ n: 0 }, { n: 1 }]);
   });
   await db.close();
+});
+
+test("a database from before the full pass keeps its jobs", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "codeledger-db-")), file = path.join(dir, "old.duckdb");
+  const old = await openDb(file);
+  await old.tx(async (q) => {
+    await q("ALTER TABLE jobs DROP COLUMN full_pass");
+    await q("UPDATE harness_info SET schema_version = 5");
+    const [p] = await q("INSERT INTO projects (name, folder, language) VALUES ('p', '/p', 'x') RETURNING id");
+    const [r] = await q("INSERT INTO agent_runs (project_id, agent, model, task) VALUES ($1, 'a', 'm', 't') RETURNING id", [p!.id]);
+    await q("INSERT INTO jobs (project_id, run_id, model, stage) VALUES ($1, $2, 'm', 'done')", [p!.id, r!.id]);
+  });
+  await old.close();
+  for (let i = 0; i < 2; i++) { // and opening it again changes nothing
+    const db = await openDb(file);
+    assert.deepEqual(await db.tx((q) => q("SELECT stage, full_pass, (SELECT schema_version FROM harness_info) AS v FROM jobs")), [{ stage: "done", full_pass: false, v: 6 }]);
+    await db.close();
+  }
+  await rm(dir, { recursive: true });
 });

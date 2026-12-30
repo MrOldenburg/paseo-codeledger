@@ -1,11 +1,13 @@
 import { type PluginSurfaceProps, useRpc, useSettings } from "@getpaseo/plugin/client";
+import { Markdown } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
-import { decideJob, explainCode, MODELS, moveJob, readJob, startJob } from "../shared/job";
+import { useRef, useState } from "react";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { decideJob, explainCode, MODELS, moveJob, readJob, readWriting, startJob } from "../shared/job";
 import { browseCode } from "../shared/job";
 import { modelSettings } from "../shared/model";
 import type { Show } from "./ledger";
+import { linkable } from "../shared/names";
 import { Branch, JobList, Leaf, type Project } from "./trees";
 
 const KEY = ["codeledger", "job"];
@@ -122,6 +124,7 @@ export function JobPanel({ theme, here, show, goToJob, part }: Pick<PluginSurfac
           )}
           <Fold theme={theme} text={job.task} />
           {job.note ? <Fold theme={theme} text={job.note} /> : null}
+          {job.kind === "explain" && job.model === "local" && job.stage === "documenting" ? <Writing theme={theme} job={job.id} /> : null}
           {job.scope && open ? (
             <View style={[box, { gap: 6 }]}>
               <Text style={text}>Scope v{job.scope.version} ({job.scope.status})</Text>
@@ -161,6 +164,28 @@ export function JobPanel({ theme, here, show, goToJob, part }: Pick<PluginSurfac
       ) : null}
       <Text style={[text, { fontSize: 16, marginTop: 8 }]}>Earlier jobs</Text>
       <JobList theme={theme} here={here} show={show} without={[...waiting.map((w) => w.id), ...(open && !toRead ? [job.id] : [])]} />
+    </View>
+  );
+}
+
+const DOES = { reading: "Reading the code and the notes around it...", writing: "Writing", checking: "Checking this against the code...", correcting: "Correcting" };
+/** The document while the model on this PC writes it. */
+function Writing({ theme, job }: Pick<PluginSurfaceProps, "theme"> & { job: number }) {
+  const read = useRpc(readWriting), scroll = useRef<ScrollView>(null), atEnd = useRef(true);
+  const { data, error } = useQuery({ queryKey: ["codeledger", "writing"], queryFn: () => read({}), refetchInterval: 700 });
+  const mine = data?.job === job ? data : null; // jobs of other projects may go first
+  const muted = { color: theme.colors.foregroundMuted };
+  return (
+    <View style={{ gap: 6 }}>
+      <Text accessibilityLiveRegion="polite" style={[muted, { fontWeight: "600" }]}>{error ? `Can't show what it writes: ${error.message}` : mine ? DOES[mine.step] : "Waiting for the model..."}</Text>
+      {mine?.text ? (
+        // It follows the text, unless somebody has scrolled up to read.
+        <ScrollView ref={scroll} nestedScrollEnabled scrollEventThrottle={100} style={{ maxHeight: 360, borderRadius: 8, backgroundColor: theme.colors.surface2 }} contentContainerStyle={{ padding: 12 }}
+          onScroll={({ nativeEvent: e }) => { atEnd.current = e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 40; }}
+          onContentSizeChange={() => { if (atEnd.current) scroll.current?.scrollToEnd({ animated: false }); }}>
+          <Markdown>{linkable(mine.text)}</Markdown>
+        </ScrollView>
+      ) : null}
     </View>
   );
 }

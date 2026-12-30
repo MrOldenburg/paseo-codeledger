@@ -48,6 +48,8 @@ A project is scanned again after an agent's turn, and once changes made outside 
 
 With a local model set up, CodeLedger renews the notes of changed functions once a project is quiet. It waits while an agent is working there. If more than 50 functions change at once, such as when you switch branches, it asks first.
 
+A full pass explains all functions again, in the order of the calls: a file comes after the files it uses. For each file the model gets the code, the notes so far, and what the functions around it do. The last job has no functions. It gets every file with its links and the first sentence of each note, and writes the overview. If that is too long for one reading, it gets fewer functions of each file, then fewer files, and is told how many were left out. Documents whose notes have all been renewed are marked as replaced.
+
 ## The database
 
 One DuckDB file holds all projects. Only the plugin opens it, because DuckDB lets one program use a file at a time. The schema and the reasons behind it are in `server/db.ts`.

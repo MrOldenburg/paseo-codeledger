@@ -8,7 +8,7 @@ export type Link = { caller: { name: string; file: string }; called: { name: str
 export type Item = { key: string; description: string; howChecked: string; passCondition: string };
 
 export type Job = {
-  kind: "build" | "explain"; batch: number | null; more: number; path: string | null;
+  kind: "build" | "explain"; batch: number | null; more: number; path: string | null; /** Explains all of the project again. */ full_pass: boolean;
   id: number; project_id: number; run_id: number; agent_id: string | null; model: string; stage: string; paused_stage: string | null; note: string;
   scope_id: number | null; output_id: number | null; document_id: number | null; split_key: string | null; plan: string | null;
 };
@@ -94,8 +94,9 @@ export function createRecords(db: Db) {
      * Starts a job that only explains code: the file in this folder (or the file itself) that other files use most and that still needs it.
      * What is to be explained stands in output_functions, as for a build. The scope is only there because a build needs one: it is
      * version 0 and never current, so it can't take the place of a real one.
+     * A full pass also takes what has a note already, once each. After the last file comes a job without functions: how the project fits together.
      */
-    createExplaining: (j: { projectId: number; model: string; path: string; folder: string; more?: number; batch?: number | null; most?: { functions: number; code: number } }) =>
+    createExplaining: (j: { projectId: number; model: string; path: string; folder: string; more?: number; batch?: number | null; full?: boolean; most?: { functions: number; code: number } }) =>
       tx(async (q) => {
         const [busy] = await q(`SELECT id FROM jobs WHERE project_id = $1 AND ${BUSY}`, [j.projectId]);
         check(!busy, "This project already has an open job. Finish or stop it first.");
@@ -108,13 +109,20 @@ export function createRecords(db: Db) {
              WHERE l.project_id = $1 AND l.is_active GROUP BY c.file_path)
            SELECT f.file_path, v.id, length(v.code_text) AS size FROM functions f JOIN function_versions v ON v.function_id = f.id AND v.replaced_at IS NULL LEFT JOIN used u ON u.file_path = f.file_path
            WHERE f.project_id = $1 AND f.kind = 'function' AND f.removed_at IS NULL AND ($2 = '' OR f.file_path = $2 OR starts_with(f.file_path, $2 || '/'))
-             AND NOT EXISTS (SELECT 1 FROM doc_entries e WHERE e.function_version_id = v.id)
+             AND ($4 OR NOT EXISTS (SELECT 1 FROM doc_entries e WHERE e.function_version_id = v.id))
              AND NOT EXISTS (SELECT 1 FROM output_functions o JOIN jobs x ON x.output_id = o.output_id
                WHERE o.function_version_id = v.id AND x.kind = 'explain' AND (x.stage NOT IN ('done', 'stopped') OR x.batch = $3))
-           ORDER BY coalesce(u.n, 0) DESC, f.file_path, f.id`, [j.projectId, path, j.batch ?? -1]);
+           ORDER BY coalesce(u.n, 0) DESC, f.file_path, f.id`, [j.projectId, path, j.batch ?? -1, j.full ?? false]);
         const size = (r: Row) => Number(r.size);
-        const file = open[0]?.file_path as string | undefined;
-        check(file, `Everything in ${path || "this project"} is documented or waits for you to read it`);
+        // A full pass goes from the bottom up: a file comes after those it uses, so that their new notes are there. In a circle, the one with the fewest still to come goes first.
+        const ahead = new Map<string, number>();
+        if (j.full) for (const l of await q(
+          `SELECT f.file_path AS file, list(DISTINCT c.file_path)::VARCHAR[] AS uses FROM function_links l JOIN function_versions v ON v.id = l.caller_version_id AND v.replaced_at IS NULL
+           JOIN functions f ON f.id = v.function_id AND f.removed_at IS NULL JOIN functions c ON c.id = l.called_function_id AND c.removed_at IS NULL
+           WHERE l.project_id = $1 AND l.is_active AND f.file_path <> c.file_path GROUP BY 1`, [j.projectId])) ahead.set(l.file, (l.uses as string[]).filter((f) => open.some((o) => o.file_path === f)).length);
+        const file = [...new Set(open.map((r) => r.file_path as string))].sort((a, b) => (ahead.get(a) ?? 0) - (ahead.get(b) ?? 0))[0]; // the most used one, where that is equal
+        const overview = !file && !!j.full;
+        check(file || overview, `Everything in ${path || "this project"} is documented or waits for you to read it`);
         const all = open.filter((r) => r.file_path === file);
         const chosen: Row[] = [];
         let code = 0;
@@ -124,7 +132,7 @@ export function createRecords(db: Db) {
           chosen.push(r);
         }
         const now = chosen.length, left = all.length - now;
-        const task = `Explain ${file}: ${now} functions${left ? `, ${left} more in this file are left for a next job` : ""}`;
+        const task = overview ? "Explain how the whole project fits together" : `Explain ${file}: ${now} functions${left ? `, ${left} more in this file are left for a next job` : ""}`;
         const runId = await insert(q, "agent_runs", { project_id: j.projectId, agent: "claude", model: j.model, task });
         const base = { project_id: j.projectId, created_by_run: runId };
         const scopeId = await insert(q, "scopes", { ...base, version: 0, goal: task, out_of_scope: "Changing anything", status: "approved" });
@@ -132,8 +140,8 @@ export function createRecords(db: Db) {
         const outputId = await insert(q, "outputs", {
           ...base, scope_id: scopeId, loop_number: 1, location: j.folder, fingerprint: fingerprint(chosen.map((r) => r.id).join()), what_changed: "Nothing", why: "To explain what is there", known_gaps: "No test ran",
         });
-        await q("INSERT INTO output_functions SELECT $1::INTEGER, unnest($2::INTEGER[])", [outputId, listValue(chosen.map((r) => r.id as number))]);
-        const id = await insert(q, "jobs", { project_id: j.projectId, run_id: runId, model: j.model, stage: "documenting", kind: "explain", scope_id: scopeId, output_id: outputId, batch: j.batch, more: j.more ?? 0, path });
+        if (now) await q("INSERT INTO output_functions SELECT $1::INTEGER, unnest($2::INTEGER[])", [outputId, listValue(chosen.map((r) => r.id as number))]);
+        const id = await insert(q, "jobs", { project_id: j.projectId, run_id: runId, model: j.model, stage: "documenting", kind: "explain", scope_id: scopeId, output_id: outputId, batch: j.batch, more: overview ? 0 : (j.more ?? 0), path, full_pass: j.full ?? false });
         if (!j.batch) await q("UPDATE jobs SET batch = $1 WHERE id = $1", [id]);
         return id;
       }),
@@ -569,6 +577,13 @@ export function createRecords(db: Db) {
           });
         for (const a of attempts)
           for (const f of a.functionIds) await insert(q, "rejected_attempts", { ...base, function_id: idOf(f), note: a.text });
+        // Without this, everything would be in the documents twice after a full pass. One goes when each of its functions has a newer note, an overview when there is a newer one.
+        if ((await q("SELECT 1 FROM jobs WHERE run_id = $1 AND full_pass", [output.created_by_run])).length)
+          await updateMany(q, "documents", "replaced_at = now()", (await q(
+            `WITH e AS (SELECT e.id, e.document_id, max(e.id) OVER (PARTITION BY v.function_id) AS newest FROM doc_entries e JOIN function_versions v ON v.id = e.function_version_id WHERE e.project_id = $1)
+             SELECT d.id FROM documents d JOIN jobs j ON j.run_id = d.created_by_run AND j.kind = 'explain' LEFT JOIN e ON e.document_id = d.id
+             WHERE d.project_id = $1 AND d.id <> $2 AND d.status = 'approved' AND d.replaced_at IS NULL
+             GROUP BY d.id HAVING count(e.id) FILTER (e.id = e.newest) = 0 AND (count(e.id) = 0) = $3`, [output.project_id, documentId, !entries.length])).map((d) => d.id as number));
       }),
   };
 }

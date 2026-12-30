@@ -345,7 +345,7 @@ ${(await records.failures(job.run_id)).map((f) => `\nFor your memory, try ${f.tr
     const { pieces, links } = await scan(job.folder); // it may have been edited in the meantime
     await records.recordScan({ projectId: job.project_id, pieces, links });
     try {
-      drive(await explaining({ projectId: job.project_id, model: job.model, path: job.path ?? "", folder: job.folder, more: job.more - 1, batch: job.batch }));
+      drive(await explaining({ projectId: job.project_id, model: job.model, path: job.path ?? "", folder: job.folder, more: job.more - 1, batch: job.batch, full: job.full_pass }));
       return true;
     } catch (error) {
       if (/^Everything in/.test(message(error))) return false;
@@ -385,11 +385,17 @@ ${(await records.failures(job.run_id)).map((f) => `\nFor your memory, try ${f.tr
     },
 
     /** Documents code that is there already: one file of this folder at a time, or a part of it. Nothing is built, tested or changed. */
-    async explain(j: { folder: string; name: string; path: string; model: string; files?: number }) {
+    async explain(j: { folder: string; name: string; path: string; model: string; files?: number; /** Again, with what is known by now. */ full?: boolean }) {
+      // It covers all that a row of notes would still write, so it takes that one's place. What is written stays.
+      if (j.full) for (const o of await records.jobs()) if (o.folder === j.folder && o.kind === "explain" && !ENDED.includes(o.stage) && !waits(o)) {
+        check(!o.full_pass, "A full pass of this project is already running, or is paused. It stands under Jobs.");
+        await this.stop(o.id);
+        await this.settled(o.id);
+      }
       const found = await scan(j.folder);
       const projectId = await records.openProject({ name: j.name, folder: j.folder, language: found.languages.join(", ") });
       await records.recordScan({ projectId, pieces: found.pieces, links: found.links });
-      const id = await explaining({ projectId, model: j.model, path: j.path, folder: j.folder, more: (j.files ?? 1) - 1 });
+      const id = await explaining({ projectId, model: j.model, path: j.path, folder: j.folder, more: (j.files ?? 1) - 1, full: j.full });
       drive(id);
       return id;
     },

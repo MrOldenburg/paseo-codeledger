@@ -373,3 +373,57 @@ test("documents can be approved without anybody, and the row of files goes on", 
   assert.deepEqual((await jobs.list()).map((j) => j.stage), ["done", "done"]);
   assert.equal((await createAnswers(w.db).notes((await jobs.list())[0]!.project_id)).count, 2);
 });
+
+test("a full pass explains everything again from the bottom up, ends with an overview, and leaves no old documents beside the new", async () => {
+  const { w } = await world(async () => {});
+  // main uses mid, mid uses low. "low" is used least, so only the order of calls puts it first.
+  const pieces: Piece[] = ["main", "mid", "low", "x1", "x2"].map((n) => ({ name: n, file: `${n}.ts`, code: n + "x".repeat(250) }));
+  const [main, mid, low, x1, x2] = pieces as [Piece, Piece, Piece, Piece, Piece];
+  const links = [[main, mid], [mid, low], [x1, mid], [x2, main]].map(([caller, called]) => ({ caller: caller!, called: called! }));
+  const scan = async () => ({ pieces, links, languages: ["TypeScript"], notes: [], checkedBy: "" });
+  let pass = "first", fail = "";
+  const jobs = createJobs({ ...w.deps, approveUnread: true, scan, records: createRecords(w.db), turn: async (job, say) => {
+    if (fail && job.task.includes(fail)) return { agentId: null, error: null, tokensIn: 0, tokensOut: 0 };
+    const whole = job.task.includes("whole project");
+    await jobs.forms.document(job.id, whole ? `# Whole ${pass}\n## What it does\nx\n## How it works\nx\n## Functions\nNone\n## Tried and rejected\nNone\n## Known limits\nNone`
+      : document(say.replace(/= \w+ in/, "= add in")).replace("prints 5", `${pass} note. More`).replace(/TRIED[^]*?END function=\w+\]\]/, "").replace(/\[\[LEDGER-SPLIT \w+ (?=\n)/, "None"));
+    return { agentId: null, error: null, tokensIn: 0, tokensOut: 0 };
+  } });
+  const go = async (full: boolean) => {
+    const before = w.told.length, id = await jobs.explain({ folder: w.folder, name: "x", path: "", model: "local", files: 1000, full });
+    for (let i = 0; i < 500 && w.told.length === before; i++) await new Promise((r) => setTimeout(r, 20));
+    return (await jobs.list()).filter((j) => j.batch === id).reverse().map((j) => `${/^Explain (\w+)/.exec(j.task)![1]} ${j.stage}`);
+  };
+  const answers = createAnswers(w.db);
+  assert.equal((await go(false)).length, 5);
+  const project = (await jobs.list())[0]!.project_id;
+  assert.equal((await answers.home(project)).overview, null);
+  pass = "second";
+  const second = await go(true);
+  assert.deepEqual(second.slice(0, 2), ["low done", "mid done"]);
+  assert.ok(second.indexOf("main done") < second.indexOf("x2 done"), second.join());
+  assert.deepEqual([second.length, second.at(-1)], [6, "how done"]);
+  const titles = async () => (await answers.documents()).map((d) => d.title);
+  assert.deepEqual((await titles()).sort(), ["Sum", "Sum", "Sum", "Sum", "Sum", "Whole second"]);
+  assert.equal((await answers.home(project)).overview, (await jobs.list())[0]!.id);
+  const text = await answers.whole(project);
+  assert.match(text, /### mid\.ts\nUses: low\.ts \(low\)\n- mid: second note\. Calls: low/);
+  assert.match(await answers.whole(project, 150), /Left out, because there wasn't room: \d of 5 files/);
+  const known = await answers.notesOn([(await answers.explain(project, "mid")).id]);
+  assert.match(known[0]!.text, /second note/);
+  // It takes the place of notes that are being written, but not of another full pass.
+  const open = await createRecords(w.db).createExplaining({ projectId: project, model: "local", path: "", folder: w.folder, full: false }).catch(() => 0);
+  assert.equal(open, 0); // nothing is missing
+  await w.db.tx((q) => q("UPDATE jobs SET stage = 'paused', paused_stage = 'documenting' WHERE id = (SELECT max(id) FROM jobs)"));
+  await assert.rejects(jobs.explain({ folder: w.folder, name: "x", path: "", model: "local", full: true }), /already running, or is paused/);
+  await w.db.tx((q) => q("UPDATE jobs SET full_pass = false WHERE id = (SELECT max(id) FROM jobs)"));
+  const paused = (await jobs.list())[0]!.id;
+  // One that fails keeps its old note and document, and a newer overview takes the place of the old one.
+  pass = "third"; fail = "mid.ts";
+  assert.ok((await go(true)).includes("mid stopped"));
+  assert.equal((await jobs.list()).find((j) => j.id === paused)!.stage, "stopped");
+  assert.match((await answers.explain(project, "mid")).explanation!, /second note/);
+  assert.match((await answers.explain(project, "low")).explanation!, /third note/);
+  assert.deepEqual((await titles()).sort(), ["Sum", "Sum", "Sum", "Sum", "Sum", "Whole third"]);
+  await w.db.close();
+});

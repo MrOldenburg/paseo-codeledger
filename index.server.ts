@@ -4,7 +4,7 @@ import { openDb } from "./server/db";
 import { DATA_DIR, DB_FILE } from "./server/duckdb";
 import { createJobsInPaseo } from "./server/jobs-in-paseo";
 import { createProject } from "./server/project";
-import { askLocal, browseCode, clearAsked, decideJob, explainCode, listDocuments, listThreads, moveJob, readThread, findFunctions, readAsked, readFunction, readJob, readLive, readPath, readReach, startJob } from "./shared/job";
+import { askLocal, browseCode, clearAsked, decideJob, explainCode, listDocuments, listThreads, moveJob, readThread, findFunctions, readAsked, readFunction, readJob, readLive, readPath, readReach, readWriting, startJob } from "./shared/job";
 import { checkModel } from "./shared/model";
 import { addHere, allowNotes, projectAt, readHome, removeProject, waitingNotes, readScan, startScan } from "./shared/project";
 
@@ -25,6 +25,7 @@ export default async function contribute(server: PluginServerContext) {
   server.handle(allowNotes, ({ project }) => { jobs.allowNotes(project); return {}; });
   server.handle(checkModel, ({ url }) => jobs.models(url));
   server.handle(readJob, async ({ id, project: of }) => ({ job: await jobs.view(id, of), waiting: await jobs.waiting() }));
+  server.handle(readWriting, () => jobs.writing());
   server.handle(readLive, ({ workspaceId }) => jobs.live(workspaceId));
   server.handle(findFunctions, (input) => jobs.find(input));
   server.handle(listDocuments, () => jobs.documents());

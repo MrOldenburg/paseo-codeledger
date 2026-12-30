@@ -33,7 +33,7 @@ export const readHome = defineRpc({
   name: "project.home", input: z.object({ project: z.number() }),
   output: z.object({
     told: z.number(), /** Without a note. */ missing: z.number(), /** Of these: changed since their note. */ outdated: z.number(),
-    /** The file whose notes are being written. */ writing: z.string().nullable(), /** So many functions wait for a yes. */ waiting: z.number(),
+    /** The file whose notes are being written. */ writing: z.string().nullable(), /** So many functions wait for a yes. */ waiting: z.number(), /** The job that wrote how the project fits together. */ overview: z.number().nullable(),
     recent: z.array(z.object({ id: z.number(), name: z.string(), file: z.string(), says: z.string(), at: z.number(), isNew: z.boolean() })),
   }),
 });

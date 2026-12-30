@@ -41,7 +41,7 @@ export function Home({ theme, project, workspaceId, show, goTo }: { theme: Theme
       </View>
       {typed.trim().length > 1 ? null : (
         <>
-          {data ? <Standing theme={theme} project={project} home={data} goTo={goTo} canWrite={canAsk} /> : <Text style={muted}>{error?.message ?? "Loading..."}</Text>}
+          {data ? <Standing theme={theme} project={project} home={data} goTo={goTo} show={show} canWrite={canAsk} /> : <Text style={muted}>{error?.message ?? "Loading..."}</Text>}
           <Answers theme={theme} project={project.id} />
           {workspaceId ? <InThisChat theme={theme} workspaceId={workspaceId} show={show} /> : null}
           {data ? (
@@ -55,8 +55,26 @@ export function Home({ theme, project, workspaceId, show, goTo }: { theme: Theme
   );
 }
 
+/** Reads all of a project again, from the bottom up, and writes how it fits together. Notes that are being written meanwhile make way for it. */
+export function FullPass({ theme, folder }: { theme: Theme; folder: string }) {
+  const explain = useRpc(explainCode), queries = useQueryClient(), name = useModelName();
+  const [sure, setSure] = useState(false);
+  const run = useMutation({ mutationFn: () => explain({ folder, path: "", model: "local", files: 1000, full: true }), onSuccess: () => { setSure(false); void queries.invalidateQueries({ queryKey: ["codeledger"] }); } });
+  const text = { color: theme.colors.foreground }, muted = { color: theme.colors.foregroundMuted };
+  const button = (label: string, go: () => void) => <Pressable accessibilityRole="button" disabled={run.isPending} onPress={go} style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: theme.colors.surface2, alignSelf: "flex-start" }}><Text style={text}>{label}</Text></Pressable>;
+  if (run.isSuccess) return <Text style={muted}>The full pass has started. You can follow or stop it under Jobs.</Text>;
+  if (!sure) return button("Full pass", () => setSure(true));
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={muted}>{name} reads all the code again, in the order of its calls and together with the notes on what is around it. It renews every note, and then writes how the whole project fits together. Old notes stay until the new ones are there. If notes are being written now, this takes over. It uses no Claude tokens, but keeps the graphics card and much memory busy until it is done.</Text>
+      <View style={{ flexDirection: "row", gap: 8 }}>{button(run.isPending ? "Starting..." : "Start", () => run.mutate())}{button("Not now", () => { run.reset(); setSure(false); })}</View>
+      {run.error ? <Text style={text}>Error: {run.error.message}</Text> : null}
+    </View>
+  );
+}
+
 /** How far the notes are, and what waits for a person. */
-function Standing({ theme, project, home, goTo, canWrite }: { theme: Theme; project: Project; home: { told: number; missing: number; outdated: number; writing: string | null; waiting: number }; goTo: (tab: "work" | "setup") => void; canWrite: boolean }) {
+function Standing({ theme, project, home, goTo, show, canWrite }: { theme: Theme; project: Project; home: { overview: number | null; told: number; missing: number; outdated: number; writing: string | null; waiting: number }; goTo: (tab: "work" | "setup") => void; show: Show; canWrite: boolean }) {
   const queries = useQueryClient(), name = useModelName();
   const allow = useRpc(allowNotes), explain = useRpc(explainCode), jobs = useRpc(readJob), move = useRpc(moveJob);
   const newest = useQuery({ queryKey: ["codeledger", "job", "of", project.id], queryFn: () => jobs({ project: project.id }), refetchInterval: 5000 }).data;
@@ -68,7 +86,8 @@ function Standing({ theme, project, home, goTo, canWrite }: { theme: Theme; proj
   const [sure, setSure] = useState(false);
   const never = home.missing - home.outdated, some = (n: number) => `${n.toLocaleString()} ${n === 1 ? "function" : "functions"}`;
   const busy = !!home.writing || !!job;
-  const [color, says] = busy ? [theme.colors.accent, home.writing ? `${name} is writing notes for ${home.writing.split("/").pop()}` : `Notes are being written: ${/^Explain (?:.*\/)?([^:]+):/.exec(job!.task)?.[1] ?? "one moment"}`]
+  const [color, says] = busy && job?.full ? [theme.colors.accent, `Full pass: ${/^Explain (?:.*\/)?([^:]+):/.exec(job.task)?.[1] ?? "how it all fits together"}`]
+    : busy ? [theme.colors.accent, home.writing ? `${name} is writing notes for ${home.writing.split("/").pop()}` : `Notes are being written: ${/^Explain (?:.*\/)?([^:]+):/.exec(job!.task)?.[1] ?? "one moment"}`]
     : home.outdated ? [theme.colors.statusWarning, `${some(home.outdated)} changed since ${home.outdated === 1 ? "its note was" : "their notes were"} written`]
     : home.told ? (never > 0 ? [theme.colors.statusWarning, `${some(never)} still ${never === 1 ? "needs" : "need"} a note`] : [theme.colors.statusSuccess, "Everything is explained and up to date"]) : [theme.colors.foregroundMuted, "No notes yet"];
   const muted = { color: theme.colors.foregroundMuted }, text = { color: theme.colors.foreground };
@@ -86,6 +105,8 @@ function Standing({ theme, project, home, goTo, canWrite }: { theme: Theme; proj
       {waits ? button(`${waits} ${waits === 1 ? "document waits" : "documents wait"} for you`, () => goTo("work")) : null}
       {home.waiting && !busy ? button("Write their notes", () => act.mutate(() => allow({ project: project.id }))) : null}
       {never > 0 && !busy && !resting && canWrite && !sure ? button(`Write the missing ${never === 1 ? "note" : "notes"}`, () => setSure(true)) : null}
+      {canWrite && !sure && !job?.full && !resting?.full ? <FullPass theme={theme} folder={project.folder!} /> : null}
+      {home.overview ? button("How it fits together", () => show({ kind: "document", job: home.overview! })) : null}
       {sure && !busy ? (
         <View style={{ gap: 8 }}>
           <Text style={muted}>{name} works on this PC until they are done, one file after the other. It uses no Claude tokens, but keeps the graphics card and much memory busy. You can stop it under Jobs.</Text>
