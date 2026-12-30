@@ -2,7 +2,7 @@
 
 ## Purpose
 
-CodeLedger makes what agents build visible while they build it, and gives the main model that knowledge back so that it searches less. The roles follow from that:
+CodeLedger documents what agents build while they build it, and makes that record easy to move through: from a mention to the function beside it, and from there to its links and its lineage. Saving tokens and time is a side effect, because the main model can use the same record instead of searching. The roles follow from that:
 
 - **The main model writes the code.** It isn't used as a manager of weaker models.
 - **The local model documents.** It works in the background, between the turns of an agent, and never changes code.

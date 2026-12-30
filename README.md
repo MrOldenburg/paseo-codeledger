@@ -4,9 +4,15 @@ A [Paseo](https://paseo.sh) plugin that documents your code while it is being wr
 
 ## Why it exists
 
-**To make the work of coding agents visible.** Agents change code faster than anyone can follow, and documentation written afterwards is late, incomplete or never done. CodeLedger keeps the record as part of the work. After each agent turn it records what changed, as a new version with its links to other code. Once things are quiet for two minutes, a local model renews the notes on it.
+**To document code thoroughly, while it is being written.** Agents change code faster than anyone can follow, and documentation written afterwards is late, incomplete or never done. CodeLedger keeps the record as part of the work. After each agent turn it records what changed, as a new version with its links to other code. Once things are quiet for two minutes, a local model renews the notes on it.
 
-**To leave the main model less to search for.** A coding agent usually starts by searching and reading files to find out how things work, and does so again in the next chat. With CodeLedger it can look up the function, its callers and its notes instead.
+**To make that record easy to move through.** You shouldn't have to leave a conversation to understand the code it is about:
+
+- **Split screen.** Click a function that is mentioned in a chat or a document, and it opens beside it. You see what it does, why it exists, what to watch out for, and its code.
+- **From function to function.** Everything it uses and everything that uses it is one click away. You can also see all that a change would affect, and how one function leads to another.
+- **Lineage.** Under **History**, each function shows where it came from: every version and what changed in it. For versions made in a CodeLedger job, it also shows the job, the approved scope, the tests that prove it and the document about it.
+
+**The side effect: it saves tokens and time.** A coding agent usually starts by searching and reading files to find out how things work, and does so again in the next chat. It can use the same record instead. In tests so far, that took about a third fewer tokens, and the answers came a little sooner. [See the results](#does-it-save-tokens)
 
 ## The smart model codes, the local model documents
 
