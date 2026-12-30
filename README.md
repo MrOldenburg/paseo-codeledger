@@ -2,6 +2,8 @@
 
 A [Paseo](https://paseo.sh) plugin that documents your code while it is being written: what each function does, how it connects to the rest, and how it changed.
 
+![A project overview on the left. On the right, the function findDiscount with its notes, its history and what changed](assets/split-screen.png)
+
 ## Why it exists
 
 **To document code thoroughly, while it is being written.** Agents change code faster than anyone can follow, and documentation written afterwards is late, incomplete or never done. CodeLedger keeps the record as part of the work. After each agent turn it records what changed, as a new version with its links to other code. Once things are quiet for two minutes, a local model renews the notes on it.
