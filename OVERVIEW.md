@@ -3,8 +3,8 @@ CodeLedger documents a project's code while it is being written: what each funct
 ## Why
 
 - **Visibility.** Agents change code faster than anyone can follow. The record is kept as part of the work, not afterwards.
-- **Less searching.** The main model can look up what is already known instead of finding it out again in every chat. In two test questions about how code works, that took about a third fewer tokens. For finding a bug it made little difference. The repository has all results.
-- **Each model does what it is good at.** Your main model writes the code. A local model documents it in the background, so the main model has less to research and less to guess.
+- **Less searching.** The main model can look up what is already known instead of finding it out again in every chat. In small tests with Claude Sonnet 5.6, both finding bugs and exploring code took about a third fewer tokens. Exploring saves the most, about 175,000 tokens for each question. The repository has all results.
+- **Each model does what it is good at.** Your main model writes the code. A local model documents it in the background, so the main model has less to research and less to guess, and your plan's limits go further. It is developed with Qwen4-35B-A3B on an 8 GB Radeon RX 6650 XT, at about 50 to 60 tokens a second with a custom engine.
 
 ## How it works
 

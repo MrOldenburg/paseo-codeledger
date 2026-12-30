@@ -21,18 +21,41 @@ Your code is still written by your best model, with all of its ability. The loca
 
 The facts don't depend on either model. Functions, versions and links come from a scan of the code, and test results from running the tests.
 
-A local model is optional. Without one, the scan and the lookup work the same, and Claude can write the notes.
+**It doesn't take a big graphics card.** CodeLedger is developed with Qwen4-35B-A3B on a Radeon RX 6650 XT with 8 GB, an i9-13900K and 32 GB of memory. A custom engine, a fork of Strata, keeps part of the model in normal memory and writes about 50 to 60 tokens a second. That is enough to write notes in the background while you work.
+
+**In effect, your main model gets more done.** What it doesn't spend on searching is left for the work itself, so the same plan limits go further. The local model's reading and writing costs no plan tokens.
+
+A local model is optional. Any server with the OpenAI chat API will do. Without one, the scan and the lookup work the same, and Claude can write the notes.
 
 ## Does it save tokens?
 
-On questions about how code works, so far yes. On everything, no.
+In most tests so far, yes. **It saves on finding bugs, and makes the biggest difference when exploring code.**
 
-| Question to Claude Sonnet 5.6 | Tokens | Time |
-|---|---|---|
-| How a price is calculated, in a game | **-38%** | 41 s to 36 s |
-| How sign-out works, in a second app | **-29%** | 54 s to 46 s |
+| Average per question | Tokens without | Tokens with | Saved |
+|---|---|---|---|
+| **Exploring:** how something works, or what a change affects (4 questions) | 550,000 | 375,000 | **175,000 (32%)** |
+| **Finding a bug** (2 bugs) | 242,000 | 160,000 | **82,000 (34%)** |
 
-That is one run each. In earlier tests, finding who calls a function took 42% fewer tokens, but finding a bug took about the same and listing every place where something happens took 13% more. Whole coding tasks haven't been measured yet. [All results and how they were measured](docs/measurements.md)
+Both save about a third. But exploring means reading much more code, so each question saves about twice as many tokens. The best case was what a change to a function would affect: 370,000 fewer.
+
+Each test on its own:
+
+| Task for Claude Sonnet 5.6 | Tokens without | Tokens with | Tokens | Cost |
+|---|---|---|---|---|
+| Find a bug: an item's effect can be repeated for free | 243,000 | 113,000 | **-54%** | **-44%** |
+| Find a bug: a rescue that fails for one kind of harm | 241,000 | 207,000 | **-14%** | **-19%** |
+| What would a change to this function affect? | 698,000 | 328,000 | **-53%** | **-44%** |
+| How is a price calculated? | 411,000 | 290,000 | **-29%** | **-38%** |
+| How does sign-out work? | 518,000 | 388,000 | **-25%** | **-29%** |
+| How does a saved form get from the browser to the disk? | 573,000 | 494,000 | **-14%** | **-29%** |
+
+These are averages of one to three runs. Tokens are everything the model read and wrote, and each step reads the conversation again, so most are cached tokens at a much lower price. That is why tokens and cost don't fall by the same share. Answers also came 1 to 17 seconds sooner.
+
+**The bug answers were as good or better.** Every run found the right cause, with and without CodeLedger. For the first bug, all runs with it also listed every place in the game that calls the faulty function. Without it, one of three did.
+
+**It isn't only the notes.** They already warned about both bugs, so the test was repeated with all warnings removed. On average it then used 31% fewer tokens instead of 34%, and cost 29% less instead of 32%.
+
+**It doesn't help everywhere.** Listing every place where something happens took 13% more in an earlier test, and whole coding tasks haven't been measured yet. These are small tests on two projects. [All results and how they were measured](docs/measurements.md)
 
 ## What it does
 
