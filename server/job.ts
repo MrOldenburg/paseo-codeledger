@@ -15,6 +15,7 @@ import { putAllBack, swapIn, withOldTest } from "./swap.ts";
 //                                      +- a test  +          +- failed ---+-> stopped, after three tries
 //                                         that proves nothing
 //
+// Before proving and before checking, a command nobody approved makes it wait: commands ready (you).
 // A job that only explains code starts at documenting.
 
 export type Plan = {
@@ -23,7 +24,7 @@ export type Plan = {
   byHand: { item: string; why: string }[];
 };
 type Forms = {
-  scope: { goal: string; outOfScope: string; items: Item[] };
+  scope: { goal: string; outOfScope: string; items: Item[]; commands: string[] };
   tests: Plan;
   build: { whatChanged: string; why: string; knownGaps: string };
 };
@@ -55,6 +56,16 @@ const REWRITES = 3; // times the tests may turn out to prove nothing
 function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
+const listed = (json: string | null) => (json ? (JSON.parse(json) as string[]) : []);
+/** What the person must approve before it runs, letter by letter. */
+export function unapproved(job: Pick<JobRow, "plan" | "allowed">) {
+  const plan = JSON.parse(job.plan!) as Plan, allowed = listed(job.allowed);
+  return [...new Set([plan.prepare, ...plan.tests.map((t) => t.command)])].filter((c) => c.trim() && !allowed.includes(c));
+}
+/** The commands that wait for the person's word now. */
+export const toApprove = (job: JobRow) => (job.stage === "scope ready" ? listed(job.asked) : job.stage === "commands ready" ? unapproved(job) : []);
+/** Characters that can't be seen, or that turn the text around, would show the person another command than the one that runs. */
+const readable = (commands: string[]) => { for (const c of commands) check(!/[^\P{C}\n\t]/u.test(c), `This command has invisible characters in it: ${JSON.stringify(c)}`); };
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function createJobs({ records, scan, turn, cancel, tell, subagents, swaps, approveUnread }: Deps) {
@@ -99,6 +110,8 @@ export function createJobs({ records, scan, turn, cancel, tell, subagents, swaps
 
   /** Runs what comes before the tests, and then each test. Without a prepared build no test means anything. */
   async function runTests(job: JobRow, prepare: string, tests: { command: string; minutes: number }[], stop: AbortSignal, each: (i: number, ran: Outcome) => Promise<unknown>) {
+    // The last gate, whichever way it came here.
+    for (const c of [prepare, ...tests.map((t) => t.command)]) check(!c.trim() || listed(job.allowed).includes(c), `Nobody approved this command: ${c}`);
     const made = prepare.trim() ? await runCommand(prepare, job.folder, 30, stop) : null;
     for (const [i, t] of tests.entries()) {
       if (stop.aborted) return false;
@@ -139,6 +152,7 @@ export function createJobs({ records, scan, turn, cancel, tell, subagents, swaps
       try {
         const parts = await records.testParts(old.id);
         check(parts, "Its text wasn't kept");
+        check(listed(job.allowed).includes(parts.command), "Nobody approved its command");
         await withOldTest(job.folder, now[i]!.parts, parts, files);
         changed.push({ itemId, testId: old.id, parts });
       } catch (error) {
@@ -235,16 +249,18 @@ You can read and edit files. You can't run commands: use ledger_compile to see w
 The job: ${job.task}
 
 Step 1, scope. Read what you need, but change no files yet. Hand in ledger_submit_scope: the goal, what is out of scope, and the items. Every item says what must be true, how it is checked and an exact pass condition. Keep it small: only what the job asks for. Prefer checks a command can do (it passes when its exit code is 0) over checks by hand.
+In "commands", list every command the platform will have to run for this, letter by letter as you will hand it in at step 2: what prepares the build, and each test. The person approves them together with the scope, and any other command makes the job wait for them again. So decide now what the test files will be called, and keep the commands short and plain.
 
 Do the work yourself where you can. If you do start a subagent, hand in ledger_report_subagent for it: what it found, and whether you used that.${back}`;
     const scope = await records.scope(job.scope_id!);
     const items = scope.items.map((i) => `- ${i.key}: ${i.description} | checked by: ${i.howChecked} | passes when: ${i.passCondition}`).join("\n");
+    const approved = `Approved commands, letter by letter:\n${listed(job.allowed).map((c) => `- ${JSON.stringify(c)}`).join("\n") || "- none"}\nUse these where you can. Any other makes the job wait until a person approves it.`;
     if (job.stage === "testing")
-      return `The scope is approved:\n${items}\nOut of scope: ${scope.outOfScope}\n\nStep 2, tests. Write what is missing to test this, before building anything. Then hand in ledger_submit_tests: one or more commands for every item, or a reason why a person has to check it. The platform runs them once before the build, and every one must fail then, because what it checks isn't there yet. Only a test that guards something that must stay as it is may pass already: say why in "guard". In "source", name only the files or functions the test itself lives in, never the code it tests, so that later changes to the test are seen. "prepare_command" runs once before the tests, for example to build.${back}`;
+      return `The scope is approved:\n${items}\nOut of scope: ${scope.outOfScope}\n\nStep 2, tests. Write what is missing to test this, before building anything. Then hand in ledger_submit_tests: one or more commands for every item, or a reason why a person has to check it. The platform runs them once before the build, and every one must fail then, because what it checks isn't there yet. Only a test that guards something that must stay as it is may pass already: say why in "guard". In "source", name only the files or functions the test itself lives in, never the code it tests, so that later changes to the test are seen. "prepare_command" runs once before the tests, for example to build.\n\n${approved}${back}`;
     if (job.stage === "building") {
       const old = job.output_id ? await records.buildResults(job.output_id) : null;
       const failed = old?.items.filter((i) => i.result === "failed").map((i) => `### ${i.key} (passes when: ${i.passCondition})\n${i.error}`).join("\n\n");
-      return `Step 3, build. ${old ? `Try ${old.tryNumber} of ${MAX_TRIES} failed. Only these items are still wrong:\n\n${failed}\n\nFind the cause before changing anything.` : "Write the code that makes the tests pass."} Stay inside the scope:\n${items}\nOut of scope: ${scope.outOfScope}\n\nWhen ledger_compile says it compiles, hand in ledger_submit_build. You have ${MAX_TRIES} tries in all. If a test itself is wrong, you may correct it with ledger_submit_tests. The platform then also runs the old test on your code, and the person sees both results.${back}`;
+      return `Step 3, build. ${old ? `Try ${old.tryNumber} of ${MAX_TRIES} failed. Only these items are still wrong:\n\n${failed}\n\nFind the cause before changing anything.` : "Write the code that makes the tests pass."} Stay inside the scope:\n${items}\nOut of scope: ${scope.outOfScope}\n\nWhen ledger_compile says it compiles, hand in ledger_submit_build. You have ${MAX_TRIES} tries in all. If a test itself is wrong, you may correct it with ledger_submit_tests. The platform then also runs the old test on your code, and the person sees both results. ${approved}${back}`;
     }
     const p = await records.prepareDocument(job.output_id!);
     const key = job.split_key!;
@@ -290,6 +306,10 @@ ${(await records.failures(job.run_id)).map((f) => `\nFor your memory, try ${f.tr
     for (;;) {
       const job = await find(id);
       if (stop.aborted) return;
+      if (["checking", "proving"].includes(job.stage) && unapproved(job).length) {
+        await records.updateJob(id, { stage: "commands ready", paused_stage: job.stage });
+        return tell(job, "Your turn: approve the commands.");
+      }
       if (job.stage === "checking") {
         await checkBuild(job, stop);
         last = "";
@@ -403,7 +423,17 @@ ${(await records.failures(job.run_id)).map((f) => `\nFor your memory, try ${f.tr
     async decideScope(id: number, d: { approved: boolean; by: string; note?: string }) {
       const job = await at(id, "scope ready");
       await records.decideScope(job.scope_id!, d);
-      await records.updateJob(id, d.approved ? { stage: "testing", note: "" } : { stage: "scoping", note: d.note! });
+      await records.updateJob(id, d.approved ? { stage: "testing", note: "", allowed: job.asked } : { stage: "scoping", note: d.note! });
+      drive(id);
+    },
+    /** Commands that weren't in the approved scope. A no goes back to the agent. */
+    async decideCommands(id: number, d: { approved: boolean; note?: string }) {
+      const job = await at(id, "commands ready");
+      check(d.approved || d.note?.trim(), "Say what is wrong");
+      const open = unapproved(job), proving = job.paused_stage === "proving";
+      await records.updateJob(id, d.approved
+        ? { stage: job.paused_stage!, paused_stage: null, allowed: JSON.stringify([...listed(job.allowed), ...open]) }
+        : { stage: proving ? "testing" : "building", paused_stage: null, note: `The person did not approve these commands:\n${open.join("\n")}\nTheir reason: ${d.note}\nHand in ledger_submit_tests again with others.` });
       drive(id);
     },
     async decideDocument(id: number, d: { approved: boolean; by: string; note?: string }) {
@@ -465,13 +495,16 @@ ${(await records.failures(job.run_id)).map((f) => `\nFor your memory, try ${f.tr
       async scope(id: number, f: Forms["scope"]) {
         const job = await at(id, "scoping");
         await reported(job);
-        const scopeId = await records.draftScope({ projectId: job.project_id, runId: job.run_id, ...f });
-        await records.updateJob(id, { stage: "scope ready", scope_id: scopeId, note: "" });
+        const { commands, ...scope } = f;
+        readable(commands);
+        const scopeId = await records.draftScope({ projectId: job.project_id, runId: job.run_id, ...scope });
+        await records.updateJob(id, { stage: "scope ready", scope_id: scopeId, note: "", asked: JSON.stringify(commands.filter((c) => c.trim())) });
         return "Handed in. A person decides on it. Stop here.";
       },
       async tests(id: number, f: Plan) {
         const job = await at(id, "testing", "building");
         await reported(job);
+        readable([f.prepare, ...f.tests.map((t) => t.command)]);
         const keys = (await records.scope(job.scope_id!)).items.map((i) => i.key);
         const named = [...f.tests.map((t) => t.item), ...f.byHand.map((b) => b.item)];
         for (const k of named) check(keys.includes(k), `The scope has no item ${k}`);
@@ -486,7 +519,7 @@ ${(await records.failures(job.run_id)).map((f) => `\nFor your memory, try ${f.tr
         }
         for (const t of f.tests) await records.saveTest({ projectId: job.project_id, runId: job.run_id, name: t.name, ...(await testText(job, t)) });
         await records.updateJob(id, { stage: job.stage === "testing" ? "proving" : "building", plan: JSON.stringify(f), ...(job.stage === "testing" ? { note: "" } : {}) });
-        return job.stage === "testing" ? "Saved. The platform now runs them once before the build. Stop here." : "Saved. Go on building.";
+        return job.stage === "testing" ? "Saved. The platform now runs them once before the build, after a person approved any new command. Stop here." : "Saved. Go on building.";
       },
       async build(id: number, f: Forms["build"]) {
         await reported(await at(id, "building"));

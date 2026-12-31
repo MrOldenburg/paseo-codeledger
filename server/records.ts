@@ -11,6 +11,7 @@ export type Job = {
   kind: "build" | "explain"; batch: number | null; more: number; path: string | null; /** Explains all of the project again. */ full_pass: boolean;
   id: number; project_id: number; run_id: number; agent_id: string | null; model: string; stage: string; paused_stage: string | null; note: string;
   scope_id: number | null; output_id: number | null; document_id: number | null; split_key: string | null; plan: string | null;
+  /** Commands, as JSON lists: what the agent asked for with its scope, and what a person approved. */ asked: string | null; allowed: string | null;
 };
 export type JobRow = Job & { task: string; tokens_in: number; tokens_out: number; folder: string; project: string };
 

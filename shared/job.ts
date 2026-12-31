@@ -25,7 +25,9 @@ export const jobView = z.object({
       items: z.array(z.object({ key: z.string(), description: z.string(), howChecked: z.string(), passCondition: z.string() })),
     })
     .nullable(),
-  tests: z.array(z.object({ item: z.string(), name: z.string(), command: z.string() })),
+  tests: z.array(z.object({ item: z.string(), name: z.string(), command: z.string(), source: z.array(z.string()) })),
+  /** Commands that wait for approval, with the scope or by themselves. */
+  commands: z.array(z.string()),
   tryNumber: z.number(),
   results: z.array(z.object({ key: z.string(), result: z.string(), error: z.string().nullable(), checkedBy: z.string() })),
   /** The document in pieces: text, and one block for each function. */
@@ -46,7 +48,7 @@ export const startJob = defineRpc({ name: "job.start", input: z.object({ folder:
 export const explainCode = defineRpc({ name: "job.explain", input: z.object({ folder: z.string().trim().min(1), path: z.string(), model, files: z.number().int().min(1).max(1000), /** Also what has a note, and at the end how it all fits together. Goes on until it is done, whatever the number of files. */ full: z.boolean().optional() }), output: z.object({ id: z.number() }) });
 export const decideJob = defineRpc({
   name: "job.decide",
-  input: z.object({ id: z.number(), what: z.enum(["scope", "document", "item", "all documents"]), item: z.string().optional(), approved: z.boolean(), note: z.string().optional() }),
+  input: z.object({ id: z.number(), what: z.enum(["scope", "commands", "document", "item", "all documents"]), item: z.string().optional(), approved: z.boolean(), note: z.string().optional() }),
   output: ok,
 });
 export const moveJob = defineRpc({ name: "job.move", input: z.object({ id: z.number(), to: z.enum(["resume", "stop"]) }), output: ok });

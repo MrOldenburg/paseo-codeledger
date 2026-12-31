@@ -70,7 +70,7 @@ These are averages of one to three runs. Tokens are everything the model read an
 - **Code lookup.** CodeLedger scans a project and records every function, its versions and its callers. Agents working in that folder get a read-only `ledger_code` tool, so they can look up a function instead of reading whole files.
 - **Notes.** A model on your own computer, or Claude, writes what each function does, why it exists and what to watch out for. The local model renews those notes when the code changes.
 - **Full pass.** The local model reads the whole project in the order of its calls, and writes how it all fits together.
-- **Coding jobs.** You approve a scope and an agent writes the tests and the code. CodeLedger runs the tests itself and sends the agent back if they fail, up to three tries. The agent then documents what it built.
+- **Coding jobs.** You approve a scope and the commands it needs, and an agent writes the tests and the code. CodeLedger runs the tests itself and sends the agent back if they fail, up to three tries. The agent then documents what it built.
 
 ## Install
 
@@ -130,10 +130,12 @@ A job edits the files in your project folder, and stopping it doesn't undo those
 
 1. Under **Jobs**, click **+ New job** and choose **Change something**.
 2. Say what should be done, choose a model and click **Start job**.
-3. Read the scope: what will be true at the end, and how each item is checked. Click **Approve scope**, or write a note and click **Reject scope**.
-4. Wait. The agent writes the tests and the code, and CodeLedger runs the tests. If they still fail after three tries, the job stops and says which items failed.
+3. Read the scope: what will be true at the end, how each item is checked, and the exact commands the job may run. Click **Approve scope and commands**, or write a note and click **Reject scope**.
+4. Wait. The agent writes the tests and the code, and CodeLedger runs the tests. If the agent wants a command you haven't approved, the job stops and shows it to you first. If they still fail after three tries, the job stops and says which items failed.
 5. If something can't be tested automatically, you're asked to check it. Mark it right or wrong.
 6. Read the finished document, with the test results, under **Jobs**.
+
+**What approving a command means:** only those exact commands run, as often as the job needs them. Approving a command doesn't cover what is in the files it runs. The agent can still change test files and scripts afterwards, and tests run with your user's rights, not in a sandbox. Only run jobs in projects where you would let an agent run the tests.
 
 Paseo notifies you when it's your turn. If your plan's limit is reached, the job pauses. Click **Resume job** when the limit has reset.
 
@@ -165,7 +167,7 @@ Callers are exact in TypeScript, Python, Rust and Unity C#. Elsewhere, or if the
 - **Free memory needed (GB):** CodeLedger won't start the model by itself with less than this.
 - **Coding agent:** a Paseo provider and model that runs an agent on that server. Without it, a local model can't do jobs that change code.
 
-**Approving documents:** you always approve a job's scope, and any check a test can't make. Finished documents are approved automatically and marked as unread. To approve each one yourself, set `CODELEDGER_APPROVAL=person` in the environment Paseo runs in, then restart Paseo.
+**Approving documents:** you always approve a job's scope, the commands it runs, and any check a test can't make. Finished documents are approved automatically and marked as unread. To approve each one yourself, set `CODELEDGER_APPROVAL=person` in the environment Paseo runs in, then restart Paseo.
 
 ## Your data
 

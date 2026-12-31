@@ -8,7 +8,7 @@ import { type LocalModel, modelSettings } from "../shared/model";
 import { createAnswers, isTest } from "./answers";
 import { createAsk } from "./ask";
 import type { Db } from "./db";
-import { createJobs, ENDED, type Jobs, type Plan } from "./job";
+import { createJobs, ENDED, type Jobs, type Plan, toApprove } from "./job";
 import { createLocal, LOCAL } from "./local";
 import { APP } from "../shared/names";
 import { liveSteps } from "./live";
@@ -111,6 +111,7 @@ export async function createJobsInPaseo(server: PluginServerContext, db: Db) {
       id: job.id, project: job.project, task: job.task, kind: job.kind, model: job.model, stage: job.stage, note: job.note, agentId: job.agent_id, full: !!job.full_pass, more: job.more ?? 0,
       scope: job.scope_id && job.kind === "build" ? await records.scope(job.scope_id) : null,
       tests: job.plan ? (JSON.parse(job.plan) as Plan).tests : [],
+      commands: toApprove(job),
       tryNumber: job.kind === "build" ? (results?.tryNumber ?? 0) : 0,
       results: results?.items ?? [],
       page: await jobs.page(job.id),
@@ -222,12 +223,13 @@ export async function createJobsInPaseo(server: PluginServerContext, db: Db) {
       const folder = await realpath(j.folder.replace(/^~(?=\/|$)/, homedir()));
       return jobs.start({ ...j, folder, name: path.basename(folder) });
     },
-    async decide(d: { id: number; what: "scope" | "document" | "item" | "all documents"; item?: string; approved: boolean; note?: string }) {
+    async decide(d: { id: number; what: "scope" | "commands" | "document" | "item" | "all documents"; item?: string; approved: boolean; note?: string }) {
       const word = { approved: d.approved, by, note: d.note?.trim() || undefined };
       if (d.what === "all documents") {
         const project = (await jobs.list()).find((j) => j.id === d.id)?.project_id;
         for (const j of (await jobs.list()).reverse()) if (waits(j) && j.project_id === project) await jobs.decideDocument(j.id, word);
       } else if (d.what === "scope") await jobs.decideScope(d.id, word);
+      else if (d.what === "commands") await jobs.decideCommands(d.id, word);
       else if (d.what === "document") await jobs.decideDocument(d.id, word);
       else await jobs.checkByHand(d.id, { item: d.item ?? "", passed: d.approved, by, note: word.note });
     },
@@ -260,8 +262,9 @@ function forms(jobs: Jobs, id: number) {
       z.object({
         goal: z.string(), out_of_scope: z.string(),
         items: z.array(z.object({ key: z.string().regex(/^S\d+$/).describe("S1, S2, ..."), description: z.string(), how_checked: z.string(), pass_condition: z.string() })),
+        commands: z.array(z.string()).describe("Every command the platform will run to prepare and to test, exactly as in ledger_submit_tests later. The person approves these. Empty if everything is checked by hand."),
       }),
-      (i) => f.scope(id, { goal: i.goal, outOfScope: i.out_of_scope, items: i.items.map((x) => ({ key: x.key, description: x.description, howChecked: x.how_checked, passCondition: x.pass_condition })) })),
+      (i) => f.scope(id, { commands: i.commands, goal: i.goal, outOfScope: i.out_of_scope, items: i.items.map((x) => ({ key: x.key, description: x.description, howChecked: x.how_checked, passCondition: x.pass_condition })) })),
     form("ledger_submit_tests", "Hands in the tests for the approved scope. The platform runs the commands itself, from the project folder.",
       z.object({
         prepare_command: z.string().describe("Runs once before the tests, such as a build. Empty if nothing is needed."),

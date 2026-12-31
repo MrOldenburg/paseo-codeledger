@@ -112,6 +112,9 @@ const BATCH = ["ALTER TABLE jobs ADD COLUMN batch INTEGER", "ALTER TABLE jobs AD
 // Version 6: a full pass explains everything again, also what has a note, and ends with how it all fits together.
 const FULL = "ALTER TABLE jobs ADD COLUMN full_pass BOOLEAN DEFAULT false";
 
+// Version 7: the commands a job's agent asked to run, and those a person approved. Nothing else is run.
+const COMMANDS = ["ALTER TABLE jobs ADD COLUMN asked VARCHAR", "ALTER TABLE jobs ADD COLUMN allowed VARCHAR"];
+
 export type Row = Record<string, any>;
 export type Query = (sql: string, values?: unknown[]) => Promise<Row[]>;
 
@@ -148,14 +151,15 @@ export async function openDb(file: string) {
     const [found] = await q("SELECT 1 FROM duckdb_tables() WHERE table_name = 'harness_info'");
     if (!found) for (const statement of SCHEMA) await q(statement);
     const [info] = await q("SELECT schema_version AS v FROM harness_info");
-    if (![1, 2, 3, 4, 5, 6].includes(info?.v)) throw new Error(`This database is version ${info?.v}; this plugin only knows versions 1 to 6`);
+    if (![1, 2, 3, 4, 5, 6, 7].includes(info?.v)) throw new Error(`This database is version ${info?.v}; this plugin only knows versions 1 to 7`);
     if (info!.v < 2) await q(JOBS);
     if (info!.v < 3) for (const statement of PROOF) await q(statement);
     if (info!.v < 4) await q(KIND);
     if (info!.v < 5) for (const statement of BATCH) await q(statement);
-    if (info!.v < 6) {
-      await q(FULL);
-      await q("UPDATE harness_info SET schema_version = 6");
+    if (info!.v < 6) await q(FULL);
+    if (info!.v < 7) {
+      for (const statement of COMMANDS) await q(statement);
+      await q("UPDATE harness_info SET schema_version = 7");
     }
   });
 

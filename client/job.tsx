@@ -14,11 +14,11 @@ const KEY = ["codeledger", "job"];
 export const NAMES = { "claude-opus-5-6": "Opus 5.6", "claude-sonnet-5-6": "Sonnet 5.6", "claude-haiku-5-5": "Haiku 5.5", local: "Model on this PC" };
 export type Model = keyof typeof NAMES;
 const STEPS: [name: string, stages: string[]][] = [
-  ["Scope", ["scoping", "scope ready"]], ["Tests", ["testing", "proving"]], ["Build", ["building"]], ["Check", ["checking", "check by hand"]], ["Document", ["documenting", "document ready"]], ["Done", ["done"]],
+  ["Scope", ["scoping", "scope ready"]], ["Tests", ["testing", "commands ready", "proving"]], ["Build", ["building"]], ["Check", ["checking", "check by hand"]], ["Document", ["documenting", "document ready"]], ["Done", ["done"]],
 ];
-const NEEDS_YOU = ["scope ready", "document ready", "check by hand", "paused"];
+const NEEDS_YOU = ["scope ready", "commands ready", "document ready", "check by hand", "paused"];
 export const SAYS: Record<string, string> = {
-  scoping: "The agent is writing the scope", "scope ready": "Your turn: approve the scope", testing: "The agent is writing the tests", proving: "The new tests run once before the build", building: "The agent is building",
+  scoping: "The agent is writing the scope", "scope ready": "Your turn: approve the scope", "commands ready": "Your turn: approve the commands", testing: "The agent is writing the tests", proving: "The new tests run once before the build", building: "The agent is building",
   checking: "The tests are running", "check by hand": "Your turn: check these items yourself", documenting: "The agent is writing the document",
   "document ready": "Your turn: read and approve the document", paused: "Paused", done: "Done", stopped: "Stopped",
 };
@@ -69,11 +69,26 @@ export function JobPanel({ theme, here, show, goToJob, part }: Pick<PluginSurfac
   const row = { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8 };
   const error = act.error?.message ?? query.error?.message;
   const noteField = <TextInput accessibilityLabel="Note" value={note} onChangeText={setNote} placeholder="Note (needed to reject)" placeholderTextColor={theme.colors.foregroundMuted} multiline style={[text, box]} />;
-  const approve = (what: "scope") => (
+  const approve = (what: "scope" | "commands") => (
     <View style={{ gap: 8 }}>
+      {job!.commands.length ? (
+        <View style={[box, { gap: 8 }]}>
+          <Text style={[text, { fontWeight: "600" }]}>{what === "scope" ? "Commands this job may run" : "New commands the agent wants to run"}</Text>
+          {job!.commands.map((c) => {
+            const files = [...new Set(job!.tests.filter((t) => t.command === c).flatMap((t) => t.source))];
+            return (
+              <View key={c} style={{ gap: 2 }}>
+                <Text selectable style={[text, { fontFamily: "monospace" }]}>{c}</Text>
+                {what === "commands" && files.length ? <Text style={muted}>Test in: {files.join(", ")}</Text> : null}
+              </View>
+            );
+          })}
+          <Text style={muted}>They run on this computer with your rights, as often as the job needs. Any other command waits for you again. You approve the command, not what is in the files it runs: the agent can still change those.</Text>
+        </View>
+      ) : what === "scope" ? <Text style={muted}>The agent listed no commands. If it wants to run one, you are asked first.</Text> : null}
       {noteField}
       <View style={row}>
-        {button(`Approve ${what}`, () => decide({ id: job!.id, what, approved: true, note }))}
+        {button(what === "scope" && job!.commands.length ? "Approve scope and commands" : `Approve ${what}`, () => decide({ id: job!.id, what, approved: true, note }))}
         {button(`Reject ${what}`, () => decide({ id: job!.id, what, approved: false, note }), !note.trim())}
       </View>
     </View>
@@ -149,7 +164,7 @@ export function JobPanel({ theme, here, show, goToJob, part }: Pick<PluginSurfac
               <Text style={muted}>Out of scope: {job.scope.outOfScope}</Text>
             </View>
           ) : null}
-          {job.stage === "scope ready" ? approve("scope") : null}
+          {job.stage === "scope ready" ? approve("scope") : job.stage === "commands ready" ? approve("commands") : null}
           {job.stage === "check by hand" ? noteField : null}
           <View style={row}>
             {job.page ? button(job.stage === "document ready" ? "Read the document" : "Open the document", async () => show({ kind: "document", job: job.id })) : null}

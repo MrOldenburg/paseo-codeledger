@@ -22,7 +22,7 @@ What this saves is in [measurements.md](measurements.md).
 
 | Step | Who | Ends when |
 |---|---|---|
-| Scope | Agent | A person approves the goal, the items and how each is checked |
+| Scope | Agent | A person approves the goal, the items, how each is checked and the commands to run |
 | Tests | Agent | Every item has a test, or a reason why a person must check it |
 | Prove the tests | CodeLedger | Every test fails before the build. One that guards existing behavior may pass if it says so. |
 | Build | Agent | The build is handed in |
@@ -31,7 +31,11 @@ What this saves is in [measurements.md](measurements.md).
 
 If a test is changed after the build began, the old version is also run on the new code and both results are kept.
 
-The agent can't run commands during a job. It has `ledger_compile` to check that the code compiles.
+The agent can't run commands itself during a job. It has `ledger_compile` to check that the code compiles.
+
+CodeLedger runs the commands to prepare and test, and only ones a person approved, compared letter by letter. The agent lists them with the scope, so one approval normally covers both. Before the tests are proved and before each check, any command that isn't on the list stops the job until a person approves it or sends it back. `runTests` in `server/job.ts` checks the list once more before anything starts. Commands with invisible characters are refused, because the person would see something else than what runs.
+
+Approving a command doesn't cover what is in the files it runs. The agent can still change test files and scripts afterwards, and tests run with your user's rights, not in a sandbox.
 
 ## Split marks
 

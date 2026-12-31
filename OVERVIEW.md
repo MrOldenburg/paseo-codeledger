@@ -13,7 +13,7 @@ It scans a project folder and records every function, its versions and its calle
 
 With a local model set up, notes on changed functions are renewed in the background. A full pass reads the whole project in the order of its calls and writes how it fits together.
 
-It can also run coding jobs in fixed steps. You approve a scope, an agent writes the tests and the code, and CodeLedger runs the tests itself. A failed build goes back to the agent, up to three tries. The agent then documents what it built.
+It can also run coding jobs in fixed steps. You approve a scope and the exact commands it needs, an agent writes the tests and the code, and CodeLedger runs the tests itself. A failed build goes back to the agent, up to three tries. The agent then documents what it built.
 
 ## Setup
 
@@ -29,11 +29,11 @@ It can also run coding jobs in fixed steps. You approve a scope, an agent writes
 2. Chat in that folder as usual. The agent looks functions up by itself, and a switch above the chat box turns that off.
 3. On Home, search for a function to see its note, code, history and what a change to it affects.
 4. Under Code, have notes written for a file or folder. A local model can also renew them when code changes.
-5. Under Jobs, start a coding job and approve its scope. Jobs edit the project folder directly, so commit your work first.
+5. Under Jobs, start a coding job and approve its scope and commands. Jobs edit the project folder directly, so commit your work first.
 
 ## Data and access
 
-- Reads the code in the projects you open it in or add. Coding jobs also change files there and run test commands.
+- Reads the code in the projects you open it in or add. Coding jobs also change files there and run commands to build and test, with your user's rights. Only commands you approved are run, and a new or changed one waits for you.
 - Stores copies of that code, with old versions, in one database file in your home folder, which it creates by itself. Removing the plugin leaves the file.
 - Sends code and prompts to the agent provider you use, and to the local model address if you set one. It sends nothing anywhere else.
 - Runs language tools, which for Rust can run the project's build scripts, and your local model's start command if you give one.
@@ -43,6 +43,7 @@ It can also run coding jobs in fixed steps. You approve a scope, an agent writes
 
 - Notes are written by a model and can be wrong.
 - A job is only as good as its tests.
-- Finished documents are approved automatically unless you change that. Scopes always wait for you.
+- Finished documents are approved automatically unless you change that. Scopes and commands always wait for you.
+- Approving a command doesn't cover what is in the files it runs. The agent can still change test files and scripts afterwards, and tests run with your user's rights, not in a sandbox.
 - Callers are exact in TypeScript, Python, Rust and Unity C#. In other languages they are matched by name.
 - Calls through events, timers or shared data aren't followed.

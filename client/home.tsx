@@ -101,7 +101,7 @@ function Standing({ theme, project, home, goTo, show, canWrite }: { theme: Theme
       <Text style={muted}>{home.told ? `${some(home.told)} explained` : `${some(home.missing)} found. You can search and browse them now. Notes that explain them are optional: a model on this PC can write them, or Claude, under Code.`}{busy && home.missing ? ` · ${home.missing.toLocaleString()} to go` : ""}</Text>
       {job ? button("See or stop it", () => goTo("work")) : null}
       {resting ? button("Go on writing notes", () => act.mutate(() => move({ id: resting.id, to: "resume" }))) : null}
-      {newest?.job && !resting && ["scope ready", "check by hand", "paused"].includes(newest.job.stage) ? button(newest.job.stage === "paused" ? "A job is paused" : "A job waits for you", () => goTo("work")) : null}
+      {newest?.job && !resting && ["scope ready", "commands ready", "check by hand", "paused"].includes(newest.job.stage) ? button(newest.job.stage === "paused" ? "A job is paused" : "A job waits for you", () => goTo("work")) : null}
       {waits ? button(`${waits} ${waits === 1 ? "document waits" : "documents wait"} for you`, () => goTo("work")) : null}
       {home.waiting && !busy ? button("Write their notes", () => act.mutate(() => allow({ project: project.id }))) : null}
       {never > 0 && !busy && !resting && canWrite && !sure ? button(`Write the missing ${never === 1 ? "note" : "notes"}`, () => setSure(true)) : null}

@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { createAnswers } from "./answers.ts";
 import { runCommand } from "./command.ts";
 import { openDb } from "./db.ts";
-import { createJobs, type Jobs } from "./job.ts";
+import { createJobs, type Jobs, toApprove } from "./job.ts";
 import { lookUp } from "./lookup.ts";
 import { createRecords, type Piece } from "./records.ts";
 import { putAllBack, swapIn, withOldTest } from "./swap.ts";
@@ -51,7 +51,7 @@ async function world(script: (say: string, forms: Jobs["forms"], id: number, fol
   return { w, start, stage };
 }
 
-const scope = { goal: "add.sh prints 5", outOfScope: "Anything else", items: [{ key: "S1", description: "It prints 5", howChecked: "command", passCondition: "prints exactly 5" }] };
+const scope = { goal: "add.sh prints 5", outOfScope: "Anything else", items: [{ key: "S1", description: "It prints 5", howChecked: "command", passCondition: "prints exactly 5" }], commands: ["bash check.sh"] };
 const plan = { prepare: "", tests: [{ item: "S1", name: "sum", command: "bash check.sh", source: ["check.sh"], minutes: 1 }], byHand: [] };
 const report = { whatChanged: "The sum", why: "Asked for", knownGaps: "None" };
 const write = (folder: string, text: string) => writeFile(path.join(folder, "add.sh"), text);
@@ -186,7 +186,7 @@ test("a check cut short by a restart goes on with the same try, and a person set
   const flag = path.join(root, "slow");
   const slow = { ...plan, tests: [{ ...plan.tests[0]!, command: `test ! -e ${flag} || sleep 30; ${plan.tests[0]!.command}` }], byHand: [{ item: "S2", why: "Looks" }] };
   const { w, start, stage } = await world(async (say, forms, id, folder) => {
-    if (say.includes("Step 1")) await forms.scope(id, { ...scope, items });
+    if (say.includes("Step 1")) await forms.scope(id, { ...scope, items, commands: [slow.tests[0]!.command] });
     else if (say.includes("Step 2")) await forms.tests(id, slow);
     else if (say.includes("Step 3")) { await writeFile(flag, ""); await write(folder, "echo 5"); await forms.build(id, report); }
     else await forms.document(id, document(say));
@@ -207,11 +207,49 @@ test("a check cut short by a restart goes on with the same try, and a person set
   await w.db.close();
 });
 
+test("no command runs before a person approved exactly that one", async () => {
+  const ran = path.join(root, "ran"), mark = (n: number) => `echo ${n} >> ${ran}; bash check.sh`;
+  const runs = async () => (existsSync(ran) ? (await readFile(ran, "utf8")).trim().split("\n") : []);
+  const withCommand = (command: string, prepare = "") => ({ ...plan, prepare, tests: [{ ...plan.tests[0]!, command }] });
+  let step2 = 0, step3 = 0;
+  const { w, start, stage } = await world(async (say, forms, id, folder) => {
+    if (say.includes("Step 1")) {
+      await assert.rejects(forms.scope(id, { ...scope, commands: ["true \u202e# eslaf"] }), /invisible characters/);
+      await forms.scope(id, { ...scope, commands: [mark(1)] });
+    } else if (say.includes("Step 2")) await forms.tests(id, ++step2 === 1 ? withCommand(mark(1), `echo sneaky >> ${ran}`) : withCommand(mark(1)));
+    else if (say.includes("Step 3")) {
+      await write(folder, "echo 5");
+      if (++step3 < 3) await forms.tests(id, withCommand(mark(step3 + 1)));
+      await forms.build(id, report);
+    } else await forms.document(id, document(say));
+  });
+  const id = await start(), now = async () => { await w.jobs.settled(id); const j = await stage(id); return [j.stage, toApprove(j)]; };
+  assert.deepEqual(await now(), ["scope ready", [mark(1)]]);
+  await w.jobs.decideScope(id, { approved: true, by: "S" });
+  // A command to prepare that the scope didn't name: not even the approved test runs.
+  assert.deepEqual(await now(), ["commands ready", [`echo sneaky >> ${ran}`]]);
+  assert.match(w.told.at(-1)!, /approve the commands/);
+  await w.restart(); // and it still waits after a restart
+  assert.deepEqual([(await now())[0], await runs()], ["commands ready", []]);
+  await assert.rejects(w.jobs.resume(id), /Not possible now/);
+  await assert.rejects(w.jobs.forms.tests(id, plan), /Not possible now/);
+  await assert.rejects(w.jobs.decideCommands(id, { approved: false }), /Say what is wrong/);
+  await w.jobs.decideCommands(id, { approved: false, note: "No preparing" });
+  // Sent back, handed in with the approved one, proved once. Then it was changed while building.
+  assert.deepEqual([await now(), await runs()], [["commands ready", [mark(2)]], ["1"]]);
+  assert.ok(w.said.some((s) => /did not approve these commands:\necho sneaky.*\nTheir reason: No preparing/.test(s)));
+  await w.jobs.decideCommands(id, { approved: false, note: "Keep the test" });
+  assert.deepEqual([await now(), await runs()], [["commands ready", [mark(3)]], ["1"]]);
+  await w.jobs.decideCommands(id, { approved: true });
+  assert.deepEqual([(await now())[0], await runs()], ["document ready", ["1", "3", "1"]]); // the new one, and the proven one on the new code
+  await w.db.close();
+});
+
 test("a test that passes before the build is sent back, unless it says what it guards", async () => {
   let asked = 0;
   const easy = { ...plan.tests[0]!, name: "easy", command: "true" };
   const { w, start, stage } = await world(async (say, forms, id) => {
-    if (say.includes("Step 1")) await forms.scope(id, scope);
+    if (say.includes("Step 1")) await forms.scope(id, { ...scope, commands: [...scope.commands, "true", "no-such-program"] });
     else if (say.includes("Step 2")) {
       asked++;
       await forms.tests(id, { ...plan, tests: [plan.tests[0]!, asked === 1 ? easy : asked === 2 ? { ...easy, command: "no-such-program" } : { ...easy, guard: "the rest stays" }] });
