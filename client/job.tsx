@@ -74,7 +74,8 @@ export function JobPanel({ theme, here, show, goToJob, part }: Pick<PluginSurfac
         <View style={[box, { gap: 12, padding: 16 }]}>
           <Text accessibilityRole="header" style={[text, { fontSize: 16, fontWeight: "600" }]}>Write notes{here ? ` in ${here.name}` : ""}</Text>
           {here ? null : <><Text style={muted}>{projects.length ? "In which project?" : "Add a project under Settings first."}</Text><View style={row}>{projects.map((p) => choice(p.name, p.folder === folder, () => setChosen(p.folder)))}</View></>}
-          <Text style={muted}>{called(model)} explains what {path ? path : "the whole project"} does, function by function{files < 1000 ? `, in ${files === 1 ? "one file" : `up to ${files} files`}` : ""}. It only reads: nothing is changed.{model === "local" ? "" : " This uses your Claude plan."}</Text>
+          <Text style={muted}>{called(model)} explains what {path ? path : "the whole project"} does, function by function{files < 1000 ? `, in ${files === 1 ? "one file" : `up to ${files} files`}` : ""}. It only reads: nothing is changed.</Text>
+          {model === "local" ? null : <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.statusWarning }}>{called(model)} doesn't run on this PC. The code is sent to Anthropic, and it counts toward your Claude plan's limits, which a large project can use up. {hasLocal ? `${localName} does this on this PC.` : "To keep it on this PC, set up a local model behind the gear."}</Text>}
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(!more)}><Text style={muted}>{more ? "▾" : "▸"} More options</Text></Pressable>
           {more ? (
             <View style={{ gap: 12 }}>
@@ -84,7 +85,7 @@ export function JobPanel({ theme, here, show, goToJob, part }: Pick<PluginSurfac
             </View>
           ) : null}
           <Row>
-            {button("Write missing notes", () => explain({ folder, path, model, files }), !folder, "main")}
+            {button(model === "local" ? "Write missing notes" : `Use ${called(model)} anyway`, () => explain({ folder, path, model, files }), !folder, "main")}
             {model === "local" && !path.trim() ? button("Redo all notes", () => explain({ folder, path: "", model, files: 1000, full: true }), !folder) : null}
             <Button theme={theme} label="Cancel" kind="quiet" onPress={() => { act.reset(); setMaking(false); }} />
           </Row>

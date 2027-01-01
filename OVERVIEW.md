@@ -34,6 +34,7 @@ The local model gets text and sends text back. It has no tools, so it can't run 
 
 - Reads the code in the projects you open it in or add, and changes nothing there.
 - The local model has no access to your computer. CodeLedger puts the code in the question and saves the answer as a note. Pictures in notes are never loaded, so a note can't send anything out.
+- Warns you before notes are written by a model that isn't on your PC: Claude, a server at another address, or an Ollama cloud model.
 - If you choose Claude for the notes, it runs as an agent that may read and search files. CodeLedger refuses every other request it makes.
 - Stores copies of that code, with old versions, in one database file in your home folder, which it creates by itself. Removing the plugin leaves the file.
 - Sends code and prompts to the agent provider you use, and to the local model address if you set one. It sends nothing anywhere else.

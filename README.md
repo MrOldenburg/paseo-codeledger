@@ -125,7 +125,7 @@ On **Home**, type a function's name. Once it has a note, words that describe wha
 A note says what a function does, why it exists and what to watch out for. New notes are approved automatically, so there is nothing to confirm. To approve them yourself, see [Settings](#settings).
 
 - **With a local model:** click the gear. Under **Model on this PC**, enter the server's address, click **Find models**, choose one and click **Save**. You do this once: from then on it is the default for everything. Then click **Write notes** on **Home**. After that first time, whatever lacks a note gets one by itself, changed code first. It waits while an agent works in that project, and **Home** says what it is waiting for.
-- **With Claude:** under **Notes**, click **Write notes**. Without a local model, Claude is chosen already. **More options** has the model, the folder or file, and how many files to do. This counts toward your Claude plan's limits. Claude works as an agent here: it may read and search files and look things up, and CodeLedger refuses every other request it makes.
+- **With Claude:** under **Notes**, click **Write notes**. Without a local model, Claude is chosen already. **More options** has the model, the folder or file, and how many files to do. Claude doesn't run on your PC: the code is sent to Anthropic, and it counts toward your Claude plan's limits. The form warns you before it starts. Claude works as an agent here: it may read and search files and look things up, and CodeLedger refuses every other request it makes.
 
 **Redo all notes:** click it on **Home**, or next to a project behind the gear, to have the local model read everything again. This is a full pass. It goes from the bottom up: each file comes after the files it uses, and is read together with the notes on what is around it. Every note is renewed. At the end it writes one document on how the whole project fits together, which **How it fits together** on **Home** opens. While the local model works, **Notes** shows the text as it is written. An old note stays until its new one is written. If notes are being written already, it takes over.
 
@@ -157,7 +157,7 @@ Callers are exact in TypeScript, Python, Rust and Unity C#. Elsewhere, or if the
 
 ## Settings
 
-**Local model:** until you choose one, nothing local runs. Your code is sent to its address, and you are warned if that isn't this computer. CodeLedger only uses a server that is already running: it never starts or stops one. If the server is off, automatic notes wait until it is back.
+**Local model:** until you choose one, nothing local runs. Your code is sent to its address. You get a warning before saving if that isn't this computer, or if the model's name ends in `cloud`, as Ollama names models that run on its servers. CodeLedger can't tell if another local server passes your code on. CodeLedger only uses a server that is already running: it never starts or stops one. If the server is off, automatic notes wait until it is back.
 
 **How notes are written:** these count for the local model, from the next note on.
 

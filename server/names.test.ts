@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ago, explained, fenced, inShort, isNamed, linkable, NAME } from "../shared/names.ts";
+import { ago, explained, fenced, inShort, isNamed, leavesPc, linkable, NAME } from "../shared/names.ts";
 
 test("names in a chat are found, files are not, and they lead to the function meant", () => {
   const first = (s: string) => NAME.exec(s)?.[0];
@@ -29,4 +29,11 @@ test("no picture is ever shown from a model's text, and shown code can't get out
   for (const t of ["![x](https://e.com/?q=code)", "![a[b]c][r]\n[r]: https://e.com", "```\n~~~\n```\n![x](https://e.com)", '<img src="https://e.com">', "< IMG src=x>"]) assert.doesNotMatch(linkable(t), /!\[|<\s*img/i);
   assert.equal(linkable("[a](b.ts) a < b, Vec<String>"), "[a](b.ts) a < b, Vec<String>");
   assert.equal(fenced("a\n~~~~~\n![x](y)", "ts"), "~~~~~~ts\na\n~~~~~\n![x](y)\n~~~~~~");
+});
+
+test("it is said when a model for the notes isn't on this PC", () => {
+  for (const url of ["http://127.0.0.1:8080", "localhost:11434/v1", "http://LOCALHOST", "http://[::1]:1234/", "http://0.0.0.0:80", ""]) assert.equal(leavesPc(url, "qwen4:35b"), null, url);
+  for (const url of ["https://api.openai.com/v1", "http://192.168.1.5:8080", "http://127.evil.com", "http://localhost.evil.com", "http://localhost@evil.com", "http://localhost:80@evil.com", "http://[2001:db8::1]:80"]) assert.match(leavesPc(url, "m") ?? "", /not this PC/, url);
+  for (const model of ["gpt-oss:120b-cloud", "kimi-k2.6:cloud"]) assert.match(leavesPc("http://127.0.0.1:11434", model)!, /cloud model/);
+  assert.equal(leavesPc("http://127.0.0.1:11434", "cloudy:7b"), null);
 });

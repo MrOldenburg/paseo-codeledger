@@ -29,7 +29,9 @@ What this saves is in [measurements.md](measurements.md).
 
 Earlier versions had coding jobs, in which an agent changed code and commands were run. They are gone. Their records are still shown. So is the box for questions to the local model: a chat does that.
 
-What a model writes is shown as Markdown, and a picture is fetched as soon as it is shown. `noPictures` in `shared/names.ts` keeps any from being shown, so that no text in a project's code can have a model send code to an address. The tools for Python and TypeScript don't run a project's own code; only `rust-analyzer` can.
+What a model writes is shown as Markdown, and a picture is fetched as soon as it is shown. `noPictures` in `shared/names.ts` keeps any from being shown, so that no text in a project's code can have a model send code to an address. Before notes are written by a model that isn't on this PC, the person is told where the code goes (`leavesPc` in `shared/names.ts`, and the form under **Notes** for Claude). It is a warning, not a block.
+
+The tools for Python and TypeScript don't run a project's own code; only `rust-analyzer` can.
 
 ## Split marks
 

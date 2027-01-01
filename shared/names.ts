@@ -54,3 +54,11 @@ export function ago(at: number, now = Date.now()) {
   if (minutes < 60 * 24 * 8) return some(Math.floor(minutes / 60 / 24), "day");
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
+
+/** Why notes by this model wouldn't stay on this PC, or null when they do. */
+export function leavesPc(url: string, model: string) {
+  const host = /^(?:https?:\/\/)?(\[[^\]]*\]|[^/:?#\\]+)(?=[:/?#\\]|$)/i.exec(url.trim())?.[1] ?? "";
+  if (url.includes("@") || (host && !/^(localhost|127(\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)$/i.test(host))) return `${host || "This address"} is not this PC. All code that gets notes is sent there. Use it only if that computer is yours, or if you trust whoever runs it with your code.`;
+  // Ollama names them so: gpt-oss:120b-cloud, or kimi-k2.6:cloud.
+  return /[:-]cloud$/i.test(model.trim()) ? `${model.trim()} looks like a cloud model. The server on this PC passes your code on to its provider, which may have limits or cost money.` : null;
+}

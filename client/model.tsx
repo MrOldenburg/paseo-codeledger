@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text } from "react-native";
 import { checkModel, type LocalModel, modelSettings } from "../shared/model";
-import { APP } from "../shared/names";
+import { APP, leavesPc } from "../shared/names";
 
 /** What the person calls the model on this PC. */
 export function useModelName() {
@@ -32,7 +32,7 @@ function Form({ theme, values, save, saving, saveError }: Pick<PluginSurfaceProp
     mutationFn: () => ask({ url: now.url }),
     onSuccess: ({ models }) => { if (models.length && !models.includes(now.model)) set({ model: models[0]! }); },
   });
-  const host = /^(?:https?:\/\/)?(\[[^\]]*\]|[^/:]+)/.exec(now.url.trim())?.[1] ?? "", away = !!host && !/^(localhost|127\..*|\[::1\]|0\.0\.0\.0)$/i.test(host);
+  const away = leavesPc(now.url, now.model);
   const found = check.data?.models ?? [];
   const says = check.isPending ? "Looking..." : check.error?.message ?? check.data?.error ?? (check.data ? `Found ${found.length} ${found.length === 1 ? "model" : "models"}.` : "Looks for a running server at this address.");
   const changed = (Object.keys(draft) as (keyof LocalModel)[]).some((k) => draft[k] !== values[k]);
@@ -47,12 +47,12 @@ function Form({ theme, values, save, saving, saveError }: Pick<PluginSurfaceProp
       <SettingsSection title="Model on this PC: writes all notes">
         <SettingsCard>
           <SettingsInput label="Address" hint="Ollama: http://127.0.0.1:11434. LM Studio: http://127.0.0.1:1234. llama.cpp: http://127.0.0.1:8080. Your code is sent to this address." initialValue={values.url} onChangeText={(url) => set({ url })} />
-          {away ? <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.statusWarning, paddingHorizontal: 16, paddingBottom: 12 }}>{host} is not this PC. All code that gets notes is sent there. Use it only if that computer is yours.</Text> : null}
           <SettingsAction label="Connection" hint={says} actionLabel="Find models" disabled={check.isPending || !now.url.trim()} onPress={() => check.mutate()} />
           {found.length ? <SettingsSelect label="Model" value={now.model} options={found.map((m) => ({ label: m, value: m }))} onValueChange={(model) => set({ model })} />
             : <SettingsInput label="Model" hint="Press Find models to choose from a list." initialValue={values.model} onChangeText={(model) => set({ model })} />}
           <SettingsInput label="Name" hint="What this model is called in the menus. Optional." initialValue={values.name} onChangeText={(name) => set({ name })} />
-          <SettingsAction label={changed ? "You have unsaved changes" : "Saved"} error={saveError || undefined} actionLabel="Save" disabled={!changed || saving} onPress={() => void store()} />
+          {away ? <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.statusWarning, paddingHorizontal: 16, paddingBottom: 12 }}>{away}</Text> : null}
+          <SettingsAction label={changed ? "You have unsaved changes" : "Saved"} error={saveError || undefined} actionLabel={away && changed ? "Use it anyway" : "Save"} disabled={!changed || saving} onPress={() => void store()} />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="How notes are written">
