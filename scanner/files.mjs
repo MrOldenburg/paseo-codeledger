@@ -15,6 +15,8 @@ import { Language, Parser } from "web-tree-sitter";
 const run = promisify(execFile);
 const require = createRequire(import.meta.url);
 const root = process.argv[2];
+// What stands before a tool that can run code of the project.
+const { wrap = [] } = JSON.parse(process.argv[3] ?? "{}");
 const SKIP = new Set(["node_modules", "target", "dist", "build", "out", "vendor", "venv", ".venv", "env", "site-packages", "__pycache__", "Library", "Temp", "obj", "bin", "coverage", "third_party"]);
 const BIGGEST = 1024 * 1024;
 const MOST_FILES = 20000;
@@ -49,7 +51,8 @@ function files() {
 }
 /** Leaves out what git ignores. Outside git, everything counts. */
 async function notIgnored(all) {
-  const listed = await run("git", ["-C", root, "ls-files", "-coz", "--exclude-standard"], { maxBuffer: 1024 ** 3 }).then((r) => new Set(r.stdout.split("\0")), () => null);
+  // A project's own git settings could name a program to run here.
+  const listed = await run("git", ["-c", "core.fsmonitor=false", "-C", root, "ls-files", "-coz", "--exclude-standard"], { maxBuffer: 1024 ** 3 }).then((r) => new Set(r.stdout.split("\0")), () => null);
   return listed?.size > 1 ? all.filter((f) => listed.has(f)) : all;
 }
 
@@ -110,7 +113,6 @@ const grammar = async (name) => grammars.get(name) ?? grammars.set(name, await L
 
 const pieces = [];
 const seen = []; // for each file: its functions by place, its rest, and the names it mentions
-const broken = [];
 const counts = new Map();
 const parser = new Parser();
 const list = await notIgnored(files());
@@ -123,7 +125,6 @@ for (const file of list) {
   if (text.length > 20000 && text.length / text.split("\n").length > 300) continue; // bundled or squeezed together: nobody wrote it like that
   parser.setLanguage(await grammar(lang));
   const tree = parser.parse(text);
-  if (tree.rootNode.hasError) broken.push(file);
   const shown = SHOWN[lang] ?? lang[0].toUpperCase() + lang.slice(1);
   counts.set(shown, (counts.get(shown) ?? 0) + 1);
   const own = [];
@@ -231,7 +232,7 @@ function placesWith(name) {
 const has = (...ext) => seen.some((s) => ext.includes(s.file.split(".").pop()));
 const bin = (name) => { const dir = path.dirname(require.resolve(`@sourcegraph/${name}/package.json`)); const b = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")).bin; return path.join(dir, typeof b === "string" ? b : Object.values(b)[0]); };
 const TOOLS = [
-  { by: "rust-analyzer", when: () => has("rs"), at: () => placesWith("Cargo.toml"), cmd: (dir, out) => ["rust-analyzer", ["scip", dir, "--output", out]] },
+  { by: "rust-analyzer", when: () => has("rs"), at: () => placesWith("Cargo.toml"), cmd: (dir, out) => ((all) => [all[0], all.slice(1)])([...wrap, "rust-analyzer", "scip", dir, "--output", out]) },
   { by: "scip-typescript", when: () => has("ts", "tsx"), at: () => placesWith("tsconfig.json"), cmd: (dir, out) => [process.execPath, ["--max-old-space-size=4096", bin("scip-typescript"), "index", "--cwd", dir, "--output", out, "--no-progress-bar"]] },
   { by: "scip-python", when: () => has("py"), at: () => [""], cmd: (dir, out) => [process.execPath, ["--max-old-space-size=4096", bin("scip-python"), "index", ".", "--project-name", "p", "--project-version", "0", "--output", out, "--quiet"]] },
 ];
@@ -324,5 +325,5 @@ if (routes.length) pieces.forEach((p, i) => {
 
 const byName = seen.filter((s) => !exact.has(s.file)).length;
 process.stdout.write(JSON.stringify({
-  pieces, links: [...links.values()], broken, notes, languages: [...counts].sort((a, b) => b[1] - a[1]).map(([l]) => l), files: seen.length, byName,
+  pieces, links: [...links.values()], notes, languages: [...counts].sort((a, b) => b[1] - a[1]).map(([l]) => l), files: seen.length, byName,
 }));

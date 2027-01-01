@@ -6,13 +6,13 @@ A [Paseo](https://paseo.sh) plugin that documents your code while it is being wr
 
 ## Why it exists
 
-**To document code thoroughly, while it is being written.** Agents change code faster than anyone can follow, and documentation written afterwards is late, incomplete or never done. CodeLedger keeps the record as part of the work. After each agent turn it records what changed, as a new version with its links to other code. Once things are quiet for two minutes, a local model renews the notes on it.
+**To document code thoroughly, while it is being written.** Agents change code faster than anyone can follow, and documentation written afterwards is late, incomplete or never done. CodeLedger keeps the record as part of the work. After each agent turn it records what changed, as a new version with its links to other code. Then a local model renews the notes on it.
 
 **To make that record easy to move through.** You shouldn't have to leave a conversation to understand the code it is about:
 
 - **Split screen.** Click a function that is mentioned in a chat or a document, and it opens beside it. You see what it does, why it exists, what to watch out for, and its code.
 - **From function to function.** Everything it uses and everything that uses it is one click away. You can also see all that a change would affect, and how one function leads to another.
-- **Lineage.** Under **History**, each function shows where it came from: every version and what changed in it. For versions made in a CodeLedger job, it also shows the job, the approved scope, the tests that prove it and the document about it.
+- **Lineage.** Under **History**, each function shows where it came from: every version and what changed in it. It also links to the document that explains it.
 
 **The side effect: it saves tokens and time.** A coding agent usually starts by searching and reading files to find out how things work, and does so again in the next chat. It can use the same record instead. In tests so far, that took about a third fewer tokens, and the answers came a little sooner. [See the results](#does-it-save-tokens)
 
@@ -27,7 +27,7 @@ A common setup has the smart model direct the work while a local model writes th
 
 Your code is still written by your best model, with all of its ability. The local model does the heavy, repetitive reading: it explains each function and how the parts fit together, and keeps that up to date. The main model gets that knowledge when it asks for it, so it has less to research and less to guess.
 
-The facts don't depend on either model. Functions, versions and links come from a scan of the code, and test results from running the tests.
+The facts don't depend on either model. Functions, versions and links come from a scan of the code.
 
 **It doesn't take a big graphics card.** CodeLedger is developed with Qwen4-35B-A3B on a Radeon RX 6650 XT with 8 GB, an i9-13900K and 32 GB of memory. A custom engine, a fork of Strata, keeps part of the model in normal memory and writes about 50 to 60 tokens a second. That is enough to write notes in the background while you work.
 
@@ -69,8 +69,15 @@ These are averages of one to three runs. Tokens are everything the model read an
 
 - **Code lookup.** CodeLedger scans a project and records every function, its versions and its callers. Agents working in that folder get a read-only `ledger_code` tool, so they can look up a function instead of reading whole files.
 - **Notes.** A model on your own computer, or Claude, writes what each function does, why it exists and what to watch out for. The local model renews those notes when the code changes.
-- **Full pass.** The local model reads the whole project in the order of its calls, and writes how it all fits together.
-- **Coding jobs.** You approve a scope and the commands it needs, and an agent writes the tests and the code. CodeLedger runs the tests itself and sends the agent back if they fail, up to three tries. The agent then documents what it built.
+- **Redo all notes (a full pass).** The local model reads the whole project in the order of its calls, renews every note, and writes how it all fits together.
+
+## What the local model can and can't do
+
+It can do one thing: get text and send text back.
+
+- **It can't run commands, open files or change code.** It has no tools. CodeLedger reads the code itself, puts it in the question, and saves the answer as a note. Nothing the model writes is ever run.
+- **For a note it gets** the code of the functions, who uses them and earlier notes on them. After a change made in a chat, it also gets the last message and answer of that chat, to help explain why.
+- **Nothing it writes is loaded from the web.** Text hidden in someone's code could talk a model into writing a picture link that carries code away. CodeLedger never shows pictures from notes.
 
 ## Install
 
@@ -78,7 +85,7 @@ These are averages of one to three runs. Tokens are everything the model read an
 paseo plugin add git:MrOldenburg/paseo-codeledger
 ```
 
-This downloads about 275 MB of dependencies, including the database, so there is nothing else to set up. Plugins aren't sandboxed: they run with your account's access, so read the code first if you're unsure.
+This downloads about 275 MB of dependencies, including the database, so there is nothing else to set up. Paseo plugins aren't sandboxed: they run with your account's access, so read the code first if you're unsure.
 
 If Paseo says plugins are off, turn on **Enable plugins** under **Settings > Plugins** first.
 
@@ -90,7 +97,7 @@ To update it later, run `paseo plugin update codeledger`. To remove it, run `pas
 
 Open the project in Paseo and click the **CodeLedger** button at the top of its workspace. What happens next depends on the folder:
 
-- **A git project** is added by itself.
+- **A git project** is added by itself. A Rust project waits for your click, because reading it runs its build scripts.
 - **A folder that holds several git projects** shows a list of them. Click **Add** next to the one you want, and it opens when it's ready.
 - **Any other folder** has an **Add this project** button.
 
@@ -98,7 +105,7 @@ You can also add projects without opening them: open **CodeLedger** from the Pas
 
 If you remove a project from CodeLedger, opening it doesn't add it again until you say so.
 
-Scanning uses no AI and doesn't edit your code. After this, the project is scanned again by itself when its code changes.
+A new project shows up behind the gear at once, with how long its code has been read so far. A large one takes a few minutes. Reading the code uses no AI and doesn't edit it. After this, the list of functions is updated by itself when the code changes. **Update code list**, behind the gear, does it at once.
 
 ### 2. Chat as usual
 
@@ -117,27 +124,16 @@ On **Home**, type a function's name. Once it has a note, words that describe wha
 
 A note says what a function does, why it exists and what to watch out for. New notes are approved automatically, so there is nothing to confirm. To approve them yourself, see [Settings](#settings).
 
-- **With Claude:** under **Code**, open a folder or file and click **Write notes for this file** or **Write notes for this folder**. Choose a Claude model and how many files to do, then click **Write them**. This counts toward your Claude plan's limits.
-- **With a local model:** click the gear. Under **Model on this PC**, enter the server's address, click **Find models**, choose one and click **Save**. Then click **Write the missing notes** on **Home**.
+- **With a local model:** click the gear. Under **Model on this PC**, enter the server's address, click **Find models**, choose one and click **Save**. You do this once: from then on it is the default for everything. Then click **Write notes** on **Home**. After that first time, whatever lacks a note gets one by itself, changed code first. It waits while an agent works in that project, and **Home** says what it is waiting for.
+- **With Claude:** under **Notes**, click **Write notes**. Without a local model, Claude is chosen already. **More options** has the model, the folder or file, and how many files to do. This counts toward your Claude plan's limits. Claude works as an agent here: it may read and search files and look things up, and CodeLedger refuses every other request it makes.
 
-**Full pass:** click **Full pass** on **Home**, or next to a project behind the gear, to have the local model read everything again. It goes from the bottom up: each file comes after the files it uses, and is read together with the notes on what is around it. Every note is renewed. At the end it writes one document on how the whole project fits together, which **How it fits together** on **Home** opens. While the local model works, **Jobs** shows the text as it is written. An old note stays until its new one is written. If notes are being written already, the full pass takes over.
+**Redo all notes:** click it on **Home**, or next to a project behind the gear, to have the local model read everything again. This is a full pass. It goes from the bottom up: each file comes after the files it uses, and is read together with the notes on what is around it. Every note is renewed. At the end it writes one document on how the whole project fits together, which **How it fits together** on **Home** opens. While the local model works, **Notes** shows the text as it is written. An old note stays until its new one is written. If notes are being written already, it takes over.
 
-With a local model you can also ask questions about the project in the search box on **Home**. It renews notes by itself when code changes, unless you turn off **Write notes by itself**.
+**Pause, stop and continue:** you see how many functions are done, on **Home** and under **Notes**. **Pause** frees the graphics card at once. After **Stop**, **Continue** goes on where a full pass was. If some functions didn't work out, a button tries only those again. After a restart of Paseo, the local model goes on by itself.
 
-### 5. Run a coding job
+To ask questions about the project, use a normal Paseo chat with any model you have there, which can look things up in CodeLedger. Such a chat is an agent with the tools and permissions Paseo gives it, unlike the local model that writes notes.
 
-A job edits the files in your project folder, and stopping it doesn't undo those edits. **Commit your work first.**
-
-1. Under **Jobs**, click **+ New job** and choose **Change something**.
-2. Say what should be done, choose a model and click **Start job**.
-3. Read the scope: what will be true at the end, how each item is checked, and the exact commands the job may run. Click **Approve scope and commands**, or write a note and click **Reject scope**.
-4. Wait. The agent writes the tests and the code, and CodeLedger runs the tests. If the agent wants a command you haven't approved, the job stops and shows it to you first. If they still fail after three tries, the job stops and says which items failed.
-5. If something can't be tested automatically, you're asked to check it. Mark it right or wrong.
-6. Read the finished document, with the test results, under **Jobs**.
-
-**What approving a command means:** only those exact commands run, as often as the job needs them. Approving a command doesn't cover what is in the files it runs. The agent can still change test files and scripts afterwards, and tests run with your user's rights, not in a sandbox. Only run jobs in projects where you would let an agent run the tests.
-
-Paseo notifies you when it's your turn. If your plan's limit is reached, the job pauses. Click **Resume job** when the limit has reset.
+With a local model set up, CodeLedger writes missing notes and renews outdated ones by itself, without asking, unless you turn off **Write notes by itself**.
 
 ## Requirements
 
@@ -145,13 +141,13 @@ Paseo notifies you when it's your turn. If your plan's limit is reached, the job
 |---|---|
 | Everything | Paseo 0.23.0 or later, with plugins enabled, and `npm` and `git` on the computer that runs it |
 | Operating system | Linux. macOS is untested, and Windows isn't supported. |
-| Jobs and notes with Claude | Claude Code, signed in with a Claude plan |
-| Jobs and notes with a local model | A server with the OpenAI chat API, such as Ollama, LM Studio or llama.cpp |
+| Notes with Claude | Claude Code, signed in with a Claude plan |
+| Notes with a local model | A server with the OpenAI chat API, such as Ollama, LM Studio or llama.cpp |
 | Exact callers in TypeScript | A `tsconfig.json` in the project |
 | Exact callers in Rust | `rust-analyzer` |
 | Unity projects | The project's Unity version in `~/Unity` or `~/Unity/Hub/Editor`, and a project that has compiled once |
 
-CodeLedger won't start a Claude job if a setting that bills per token is active, such as `ANTHROPIC_API_KEY`.
+CodeLedger won't have Claude write notes if a setting that bills per token is active, such as `ANTHROPIC_API_KEY`.
 
 ## Languages
 
@@ -161,30 +157,34 @@ Callers are exact in TypeScript, Python, Rust and Unity C#. Elsewhere, or if the
 
 ## Settings
 
-**Local model:** until you choose one, nothing local runs. These are optional:
+**Local model:** until you choose one, nothing local runs. Your code is sent to its address, and you are warned if that isn't this computer. CodeLedger only uses a server that is already running: it never starts or stops one. If the server is off, automatic notes wait until it is back.
 
-- **Start command:** CodeLedger runs it when the server is needed, and stops the server after 10 idle minutes.
-- **Free memory needed (GB):** CodeLedger won't start the model by itself with less than this.
-- **Coding agent:** a Paseo provider and model that runs an agent on that server. Without it, a local model can't do jobs that change code.
+**How notes are written:** these count for the local model, from the next note on.
 
-**Approving documents:** you always approve a job's scope, the commands it runs, and any check a test can't make. Finished documents are approved automatically and marked as unread. To approve each one yourself, set `CODELEDGER_APPROVAL=person` in the environment Paseo runs in, then restart Paseo.
+| Setting | Default | What it does |
+|---|---|---|
+| Functions per request | 15 | Fewer is more careful and slower. With more, a small model may skip some or mix them up. |
+| Code per request | 25,000 characters | The request ends at whichever limit comes first. It must fit in the model's context, with room for the answer. |
+| Check each note against the code | On | The model reads its notes again and corrects them. Off is faster, with more mistakes. |
+
+**Approving documents:** finished documents are approved automatically and marked as unread. To approve each one yourself, set `CODELEDGER_APPROVAL=person` in the environment Paseo runs in, then restart Paseo.
 
 ## Your data
 
 Everything is stored in one file that CodeLedger creates by itself: `~/.local/share/codeledger/codeledger.duckdb`. It holds copies of your code, including old versions.
 
-- **Removing a project** in CodeLedger's settings deletes its notes, documents and job history for good. Your code stays as it is.
+- **Removing a project** in CodeLedger's settings deletes its notes, documents and history for good. Your code stays as it is.
 - **Removing the plugin** leaves the file, so your records are there if you install it again. Delete the folder to erase them.
 
 Code and prompts go to the agent provider you use, and to the local model address if you set one. CodeLedger sends nothing anywhere else.
 
 ## Limits
 
-- Notes are written by a model and can be wrong. The local model checks each one against the code once, but nobody else does unless you read them.
-- A job is only as good as its tests. A weak test gives a false pass.
-- Scanning a Rust project runs `rust-analyzer`, which can run the project's build scripts. Only open CodeLedger in code you trust.
+- Notes are written by a model and can be wrong. Unless you turn that off, the local model checks each one against the code once, but nobody else does unless you read them.
+- Reading a Rust project runs `rust-analyzer`, which can run the project's build scripts. On Linux 6.2 or later with Python 3, this happens in a sandbox: it can write only to the project, temporary folders and the caches of developer tools, and can't read your keys or other projects. The network stays reachable. Only add Rust code you trust. `CODELEDGER_SANDBOX=off` in the environment Paseo runs in turns the sandbox off.
+- Text in code or notes could try to give an agent instructions. Agents are told to treat both as information only, but that is no guarantee.
 - Calls through events, timers or shared data aren't followed.
-- Only one job can run in a project folder at a time.
+- Notes are written for one file of a project at a time. Paused ones make way when you start new ones.
 - Unity projects with `.asmdef` files are refused, and C# outside `Assets` isn't read.
 - The record isn't a security barrier. Agents run under your account and could reach the file.
 

@@ -166,10 +166,8 @@ const DOC_STATUS = `CASE
     WHERE l.caller_version_id = ev.id AND l.is_active AND (cv.id IS NOT NULL OR c.removed_at IS NOT NULL))
     THEN 'check: something it calls changed'
   ELSE 'current' END`;
-/** Characters of documents in one book of notes: about 20,000 tokens, two minutes for the model on this PC to read once. */
+/** Characters that a model on this PC reads in one go: about 20,000 tokens. */
 const BOOK = 90_000;
-/** The same for code, which takes more tokens for its length. */
-const CODE_BOOK = 70_000;
 const LATEST_ENTRY = `
   LEFT JOIN (SELECT e.*, v.function_id FROM doc_entries e JOIN function_versions v ON v.id = e.function_version_id
     QUALIFY row_number() OVER (PARTITION BY v.function_id ORDER BY e.id DESC) = 1) e ON e.function_id = f.id
@@ -467,33 +465,6 @@ export function createAnswers(db: Db) {
 
     /** Question 4: what did we try before, and why did it fail? */
     itemHistory: (projectId: number, itemKey: string) => tx((q) => history(q, projectId, { itemKey })),
-    /**
-     * All that is approved and still true, for a model that reads it in one go, in books it can hold. In the order it was approved, and what
-     * was replaced since still takes its place, so new documents only change the last book and an old one never moves to another.
-     */
-    notes: (projectId: number) =>
-      tx(async (q) => {
-        const docs = await q("SELECT id, full_text, replaced_at FROM documents WHERE project_id = $1 AND status = 'approved' ORDER BY decided_at, id", [projectId]);
-        const entries = await q(
-          `SELECT f.id, f.name, f.file_path, e.document_id, e.explanation FROM ${CURRENT} ${LATEST_ENTRY}
-           WHERE f.project_id = $1 AND f.removed_at IS NULL AND e.function_version_id = v.id AND d.status = 'approved' ORDER BY e.id`, [projectId]);
-        const books: string[][] = [];
-        const bookOf = new Map<number, number>();
-        const of = Map.groupBy(entries, (e) => e.document_id as number);
-        let size = Infinity;
-        for (const d of docs) {
-          const full = d.full_text as string;
-          if (size + full.length > BOOK) size = books.push([]) * 0;
-          size += full.length;
-          const own = of.get(d.id as number) ?? [];
-          for (const e of own) bookOf.set(e.id as number, books.length - 1);
-          const text = [...(d.replaced_at ? [] : [full.split(/^## Functions$/m)[0]!.trim()]), ...own.map((e) => `### ${e.name} in ${e.file_path}\n${e.explanation}`)];
-          if (text.length) books.at(-1)!.push(text.join("\n\n"));
-        }
-        return { count: entries.length, books: books.map((b) => b.join("\n\n")), bookOf };
-      }),
-
-    /** Every function with the first sentence of its note. A name that several files have gets its file with it: "save@policy.rs". */
     /** What these functions use and what uses them, one step away, with what each does. What half the project uses says nothing about a task, so it is left out. */
     near: (projectId: number, ids: number[]) =>
       tx(async (q) => {

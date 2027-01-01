@@ -16,15 +16,18 @@ import { addHere, startScan } from "../shared/project";
 /** What is open beside the tabs. */
 export type Side = { kind: "function"; id: number } | { kind: "document"; job: number; /** The function to go to in it. */ at?: number } | { kind: "job"; job: number };
 export type Show = (side: Side) => void;
-const TABS = { home: "Home", data: "Code", work: "Jobs", setup: "Settings" };
+const TABS = { home: "Home", data: "Code", work: "Notes", setup: "Settings" };
 type Tab = keyof typeof TABS;
+
+/** The project somebody looked at last, for as long as the app is open. */
+let lastPicked: number | undefined;
 
 /** All of CodeLedger. Functions and documents open in the right half, so that nobody loses their place. */
 export function LedgerScreen({ theme, layout, navigation, params, openBeside, workspaceId, revision }: PluginSurfaceProps & { revision?: number; /** Beside a chat: follows the agent there. */ workspaceId?: string; params: Record<string, string>; openBeside: (workspaceId: string, side: Side) => void }) {
   const [tab, setTab] = useState<Tab>("home");
   const [trail, setTrail] = useState<Side[]>([]);
   const [followed, setFollowed] = useState("");
-  const [picked, setPicked] = useState<number>();
+  const [picked, setPicked] = useState<number | undefined>(workspaceId ? undefined : lastPicked);
   const [reveal, setReveal] = useState<number>();
   const card = useRpc(readFunction);
   const revealed = useQuery({ queryKey: ["codeledger", "function", reveal], queryFn: () => card({ id: reveal! }), enabled: reveal !== undefined }).data?.projectId;
@@ -44,7 +47,7 @@ export function LedgerScreen({ theme, layout, navigation, params, openBeside, wo
   const project = useQuery({ queryKey: ["codeledger", "live", workspaceId], queryFn: () => live({ workspaceId: workspaceId! }), enabled: !!workspaceId }).data?.project;
   const all = useQuery({ queryKey: ["codeledger", "browse"], queryFn: () => browse({}) }).data;
   const here = all?.find((p) => p.id === project);
-  const shown = here ?? (workspaceId ? all?.find((p) => p.id === picked) : (all?.find((p) => p.id === (picked ?? revealed)) ?? all?.[0]));
+  const shown = here ?? (workspaceId ? all?.find((p) => p.id === picked) : (all?.find((p) => p.id === (picked ?? revealed)) ?? [...(all ?? [])].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]));
   const side = trail.at(-1);
   // Beside a chat everything opens as a tab of the second window. On its own screen, in the right half.
   const show: Show = (next) => workspaceId ? openBeside(workspaceId, next) : setTrail((t) => [...t.slice(-30), next]);
@@ -64,7 +67,7 @@ export function LedgerScreen({ theme, layout, navigation, params, openBeside, wo
           </View>
           {tab !== "setup" && !workspaceId && (all?.length ?? 0) > 1 ? (
             <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {all!.map((p) => <Pressable key={p.id} accessibilityRole="radio" accessibilityState={{ checked: p === shown }} onPress={() => { setPicked(p.id); setReveal(undefined); }} style={{ paddingVertical: 5, paddingHorizontal: 12, borderRadius: 14, backgroundColor: p === shown ? theme.colors.surface2 : "transparent" }}><Text style={{ color: p === shown ? theme.colors.foreground : theme.colors.foregroundMuted }}>{p.name}</Text></Pressable>)}
+              {all!.map((p) => <Pressable key={p.id} accessibilityRole="radio" accessibilityState={{ checked: p === shown }} onPress={() => { lastPicked = p.id; setPicked(p.id); setReveal(undefined); }} style={{ paddingVertical: 5, paddingHorizontal: 12, borderRadius: 14, backgroundColor: p === shown ? theme.colors.surface2 : "transparent" }}><Text style={{ color: p === shown ? theme.colors.foreground : theme.colors.foregroundMuted }}>{p.name}</Text></Pressable>)}
             </View>
           ) : null}
           {workspaceId && !here && shown ? (
@@ -81,7 +84,7 @@ export function LedgerScreen({ theme, layout, navigation, params, openBeside, wo
           {tab === "home" && shown ? <Home key={shown.id} theme={theme} project={shown} workspaceId={here && workspaceId} show={show} goTo={setTab} /> : null}
           {tab === "work" ? <JobPanel theme={theme} here={shown} key={JSON.stringify([part, shown?.id])} show={show} goToJob={(id) => show({ kind: "job", job: id })} part={part} /> : null}
           {tab === "data" && shown ? <CodePanel key={shown.id} theme={theme} project={shown} show={show} explain={(project, path) => { setPart({ project, path }); setTab("work"); }} reveal={reveal} /> : null}
-          {tab === "setup" ? <><ScanPanel theme={theme} /><ModelSettings theme={theme} /></> : null}
+          {tab === "setup" ? <><ScanPanel theme={theme} follow={(id) => { if (!workspaceId) lastPicked = id; setPicked(id); setTab("work"); }} /><ModelSettings theme={theme} /></> : null}
         </Pane>
       )}
       {side ? (
@@ -144,7 +147,7 @@ function AddHere({ theme, workspaceId, pick }: Pick<PluginSurfaceProps, "theme">
   return (
     <View style={{ gap: 12, paddingVertical: 12 }}>
       <Text accessibilityLiveRegion="polite" style={text}>{data.adding ? `Adding ${name}... A large project can take a few minutes.` : says ? `${name} couldn't be added: ${says}` : `${name} isn't in CodeLedger yet.`}</Text>
-      <Text style={muted}>Adding changes nothing in the code and uses no AI.{"\n"}{data.folder}</Text>
+      <Text style={muted}>{data.runsCode ? "This is a Rust project. Reading it runs its build scripts, as opening it in an editor does, so add it only if you trust its code. Apart from that, adding" : "Adding"} changes nothing in the code and uses no AI.{"\n"}{data.folder}</Text>
       {data.adding ? null : button(says ? "Try again" : "Add this project", `Add ${name}`, () => yes.mutate(undefined), yes.isPending)}
     </View>
   );

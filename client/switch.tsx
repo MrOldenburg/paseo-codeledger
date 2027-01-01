@@ -22,7 +22,7 @@ export function LedgerPill({ agentId, openHere }: PluginComposerPillItemProps & 
   };
   return (
     <ComposerPill icon={off ? "ListX" : "ListChecks"} label={`${APP} ${off ? "off" : "on"}`} disabled={busy || agent.fixed || agent.job}
-      title={agent.job ? `${APP} started this chat for a job, and jobs always use it.` : busy ? `${APP} can be switched when this turn is over` : off ? `This chat reads files itself. Click to let it look things up in ${APP}.` : `This chat looks up ${data.name} in ${APP}. Click to turn it off for this chat.`} onPress={turn} />
+      title={agent.job ? `${APP} started this chat to write notes, and always uses it there.` : busy ? `${APP} can be switched when this turn is over` : off ? `This chat reads files itself. Click to let it look things up in ${APP}.` : `This chat looks up ${data.name} in ${APP}. Click to turn it off for this chat.`} onPress={turn} />
   );
 }
 

@@ -1,32 +1,31 @@
 import { createHash } from "node:crypto";
 import type { Db, Query, Row } from "./db.ts";
-import { blobValue, listValue } from "./duckdb.ts";
+import { listValue } from "./duckdb.ts";
 import { newSplitKey, splitDocument } from "./split.ts";
 
 export type Piece = { name: string; file: string; kind?: "function" | "rest of file"; entryPoint?: boolean; code: string };
 export type Link = { caller: { name: string; file: string }; called: { name: string; file: string }; /** What found it: a language's own tool, or "name". */ by?: string };
-export type Item = { key: string; description: string; howChecked: string; passCondition: string };
 
 export type Job = {
   kind: "build" | "explain"; batch: number | null; more: number; path: string | null; /** Explains all of the project again. */ full_pass: boolean;
   id: number; project_id: number; run_id: number; agent_id: string | null; model: string; stage: string; paused_stage: string | null; note: string;
-  scope_id: number | null; output_id: number | null; document_id: number | null; split_key: string | null; plan: string | null;
-  /** Commands, as JSON lists: what the agent asked for with its scope, and what a person approved. */ asked: string | null; allowed: string | null;
+  scope_id: number | null; output_id: number | null; document_id: number | null; split_key: string | null;
 };
 export type JobRow = Job & { task: string; tokens_in: number; tokens_out: number; folder: string; project: string };
 
-/** A test as it can be put back later: its command and the text of everything it lives in. */
-export type Parts = { command: string; minutes: number; sources: { source: string; file: string; whole: boolean; code: string[] }[] };
+/** Jobs that built something are a thing of the past. What they left is still shown. */
 export type SideRun = { kind: "before the build" | "old test"; key: string; name: string; version: number; result: string; error: string | null; guard: string | null };
 
-export const MAX_TRIES = 3;
+/** A person ended it, so it didn't fail. */
+export const CUT_SHORT = "Stopped by you";
+/** So many files in a row stand for all there are. */
+export const WHOLE = 1000;
 // One document has to stay readable, and one reading affordable.
 const MOST_FUNCTIONS = 30;
 const MOST_CODE = 60_000;
 /** A written document that waits for its reader keeps nobody else from working. */
 export const waits = (j: { kind: string; stage: string }) => j.kind === "explain" && j.stage === "document ready";
 const BUSY = "stage NOT IN ('done', 'stopped') AND NOT (kind = 'explain' AND stage = 'document ready')";
-const COPY_LIMIT = 1024 * 1024;
 const fingerprint = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 const at = (p: { name: string; file: string }) => `${p.file}\n${p.name}`;
 
@@ -85,12 +84,6 @@ export function createRecords(db: Db) {
     projects: () =>
       tx(async (q) => (await q("SELECT id, folder FROM projects ORDER BY last_opened_at")) as { id: number; folder: string }[]),
 
-    createJob: (j: { projectId: number; runId: number; model: string }) =>
-      tx(async (q) => {
-        const [busy] = await q(`SELECT id FROM jobs WHERE project_id = $1 AND ${BUSY}`, [j.projectId]);
-        check(!busy, "This project already has an open job. Finish or stop it first.");
-        return insert(q, "jobs", { project_id: j.projectId, run_id: j.runId, model: j.model, stage: "scoping" });
-      }),
     /**
      * Starts a job that only explains code: the file in this folder (or the file itself) that other files use most and that still needs it.
      * What is to be explained stands in output_functions, as for a build. The scope is only there because a build needs one: it is
@@ -133,7 +126,7 @@ export function createRecords(db: Db) {
           chosen.push(r);
         }
         const now = chosen.length, left = all.length - now;
-        const task = overview ? "Explain how the whole project fits together" : `Explain ${file}: ${now} functions${left ? `, ${left} more in this file are left for a next job` : ""}`;
+        const task = overview ? "Explain how the whole project fits together" : `Explain ${file}: ${now} ${now === 1 ? "function" : "functions"}${left ? `, ${left} more in this file are left for a next job` : ""}`;
         const runId = await insert(q, "agent_runs", { project_id: j.projectId, agent: "claude", model: j.model, task });
         const base = { project_id: j.projectId, created_by_run: runId };
         const scopeId = await insert(q, "scopes", { ...base, version: 0, goal: task, out_of_scope: "Changing anything", status: "approved" });
@@ -146,12 +139,36 @@ export function createRecords(db: Db) {
         if (!j.batch) await q("UPDATE jobs SET batch = $1 WHERE id = $1", [id]);
         return id;
       }),
+    /** How far a row of notes is. Counted in functions when it goes through all of a path, else in files. Failed: it was tried and no note came out, and none was written since. */
+    progress: (j: { project_id: number; batch: number | null; path: string | null; full_pass: boolean }) =>
+      tx(async (q) => {
+        const [files] = await q(`SELECT count(*)::INTEGER AS n, count(*) FILTER (stage IN ('done', 'document ready'))::INTEGER AS done, count(*) FILTER (stage = 'stopped' AND NOT starts_with(note, '${CUT_SHORT}'))::INTEGER AS failed,
+          (SELECT more FROM jobs WHERE batch = $1 ORDER BY id DESC LIMIT 1) AS more, coalesce(max(more), 0) AS most,
+          count(*) FILTER (stage = 'done' AND NOT EXISTS (SELECT 1 FROM output_functions o WHERE o.output_id = jobs.output_id))::INTEGER AS overview FROM jobs WHERE batch = $1`, [j.batch]);
+        const all = j.full_pass || files!.most >= WHOLE - 1;
+        if (!all) return { of: "files" as const, done: files!.done as number, total: (files!.n + files!.more) as number, failed: files!.failed as number, complete: !files!.more };
+        const by = (which: string) => `EXISTS (SELECT 1 FROM output_functions o JOIN function_versions w ON w.id = o.function_version_id JOIN jobs x ON x.output_id = o.output_id WHERE w.function_id = f.id AND x.kind = 'explain' AND ${which})`;
+        const [n] = await q(
+          `SELECT count(*)::INTEGER AS total, count(*) FILTER (done)::INTEGER AS done, count(*) FILTER (failed AND NOT done)::INTEGER AS failed FROM (
+             SELECT ${by("x.id >= $2 AND x.stage IN ('done', 'document ready')")} AS done, ${by(`x.batch = $2 AND x.stage = 'stopped' AND NOT starts_with(x.note, '${CUT_SHORT}')`)} AS failed, EXISTS (SELECT 1 FROM doc_entries e WHERE e.function_version_id = v.id) AS told
+             FROM functions f JOIN function_versions v ON v.function_id = f.id AND v.replaced_at IS NULL
+             WHERE f.project_id = $1 AND f.kind = 'function' AND f.removed_at IS NULL AND ($3 = '' OR f.file_path = $3 OR starts_with(f.file_path, $3 || '/'))) WHERE $4 OR done OR failed OR NOT told`,
+          [j.project_id, j.batch, j.path ?? "", j.full_pass]);
+        return { of: "functions" as const, done: n!.done as number, total: n!.total as number, failed: n!.failed as number, complete: files!.overview > 0 };
+      }),
+    /** What failed in a row, or was cut short, no longer counts as tried in it. */
+    tryAgain: (batch: number) => tx(async (q) => { await q("UPDATE jobs SET batch = NULL WHERE batch = $1 AND stage = 'stopped'", [batch]); }),
     /** The code a job explains, for a model that can't look for itself. */
     // Each with its number: with the name alone, the model once wrote every note under the function after it.
     codeToExplain: (outputId: number) =>
       tx(async (q) => (await q(
         `SELECT f.id, f.name, v.code_text AS code FROM output_functions o JOIN function_versions v ON v.id = o.function_version_id JOIN functions f ON f.id = v.function_id WHERE o.output_id = $1 ORDER BY f.id`, [outputId],
       )).map((f) => `// fn_${f.id} ${f.name}\n${f.code}`).join("\n\n")),
+    /** How many functions the file of this job has, also those that aren't part of it. */
+    functionsInFile: (outputId: number) =>
+      tx(async (q) => Number((await q(
+        `SELECT count(*) AS n FROM functions f WHERE f.kind = 'function' AND f.removed_at IS NULL AND (f.project_id, f.file_path) IN
+           (SELECT (g.project_id, g.file_path) FROM output_functions o JOIN function_versions v ON v.id = o.function_version_id JOIN functions g ON g.id = v.function_id WHERE o.output_id = $1)`, [outputId]))[0]!.n)),
     /** Why these functions exist, as the last approved notes on their older versions had it. */
     whyBefore: (outputId: number) =>
       tx(async (q) => (await q(
@@ -183,16 +200,6 @@ export function createRecords(db: Db) {
       tx(async (q) => (await q(
         `SELECT j.*, r.task, r.tokens_in::DOUBLE AS tokens_in, r.tokens_out::DOUBLE AS tokens_out, p.folder, p.name AS project
          FROM jobs j JOIN agent_runs r ON r.id = j.run_id JOIN projects p ON p.id = j.project_id ORDER BY j.id DESC`)) as JobRow[]),
-    scope: (scopeId: number) =>
-      tx(async (q) => {
-        const s = await one(q, "scopes", scopeId);
-        const items = await q("SELECT * FROM scope_items WHERE scope_id = $1 ORDER BY id", [scopeId]);
-        return {
-          version: s.version as number, goal: s.goal as string, outOfScope: s.out_of_scope as string, status: s.status as string,
-          decidedBy: s.decided_by as string | null, note: s.decision_note as string | null,
-          items: items.map((i) => ({ id: i.id as number, key: i.item_key as string, description: i.description as string, howChecked: i.how_checked as string, passCondition: i.pass_condition as string })),
-        };
-      }),
     /** The latest result of every item in one build. */
     buildResults: (outputId: number) =>
       tx(async (q) => {
@@ -210,39 +217,9 @@ export function createRecords(db: Db) {
           checkedBy: r.decided_by ? String(r.decided_by) : r.test_name ? `${r.test_name} v${r.test_version}` : "",
         })) };
       }),
-    /** Every failure of a job, oldest first. */
-    failures: (runId: number) =>
-      tx(async (q) => (await q(
-        `SELECT o.loop_number AS try, i.item_key AS key, r.result, r.error FROM test_runs r JOIN outputs o ON o.id = r.output_id
-         JOIN scope_items i ON i.id = r.scope_item_id WHERE o.created_by_run = $1 AND r.result <> 'passed' ORDER BY r.id`, [runId],
-      )) as { try: number; key: string; result: string; error: string }[]),
     /** Tests this job changed after first writing them. */
     changedTests: (runId: number) =>
       tx(async (q) => (await q("SELECT name, count(*)::INTEGER AS versions FROM tests WHERE created_by_run = $1 GROUP BY name HAVING count(*) > 1 ORDER BY name", [runId])) as { name: string; versions: number }[]),
-    /** The code now current under a function name in this project, for tests that live in the code itself. */
-    codeOf: (projectId: number, name: string) =>
-      tx(async (q) => (await q(
-        `SELECT v.code_text AS code, f.file_path AS file FROM functions f JOIN function_versions v ON v.function_id = f.id AND v.replaced_at IS NULL
-         WHERE f.project_id = $1 AND f.name = $2 AND f.removed_at IS NULL ORDER BY f.id`, [projectId, name],
-      )) as { code: string; file: string }[]),
-    testParts: (testId: number) =>
-      tx(async (q) => {
-        const [row] = await q("SELECT parts FROM test_parts WHERE test_id = $1", [testId]);
-        return row ? (JSON.parse(row.parts) as Parts) : null;
-      }),
-    /** The version of a test that last ran before the build, which is the one whose failure was seen. */
-    provenTest: (runId: number, name: string) =>
-      tx(async (q) => {
-        const [row] = await q(
-          `SELECT t.id, t.version FROM side_runs s JOIN tests t ON t.id = s.test_id WHERE s.created_by_run = $1 AND s.kind = 'before the build' AND t.name = $2 ORDER BY s.id DESC LIMIT 1`, [runId, name]);
-        return row ? { id: row.id as number, version: row.version as number } : null;
-      }),
-    recordSideRun: (r: { runId: number; kind: SideRun["kind"]; outputId?: number; itemId: number; testId: number; result: string; error?: string; guard?: string }) =>
-      tx(async (q) => {
-        const item = await one(q, "scope_items", r.itemId);
-        check((await one(q, "tests", r.testId)).project_id === item.project_id, "That test belongs to another project");
-        return insert(q, "side_runs", { project_id: item.project_id, created_by_run: r.runId, kind: r.kind, output_id: r.outputId, scope_item_id: r.itemId, test_id: r.testId, result: r.result, error: r.error, guard_reason: r.guard });
-      }),
     /** The last run of each kind for every test of a job; old tests only for this build. */
     sideRuns: (runId: number, outputId: number | null) =>
       tx(async (q) => (await q(
@@ -250,20 +227,6 @@ export function createRecords(db: Db) {
          WHERE s.created_by_run = $1 AND (s.output_id IS NULL OR s.output_id = $2) QUALIFY row_number() OVER (PARTITION BY s.kind, t.name, i.item_key ORDER BY s.id DESC) = 1 ORDER BY s.kind, i.item_key, t.name`,
         [runId, outputId])) as SideRun[]),
 
-    /** Makes a run for every subagent Paseo lists that has none yet. */
-    noteSubagents: (runId: number, found: { id: string; task: string; model?: string }[]) =>
-      tx(async (q) => {
-        const parent = await one(q, "agent_runs", runId);
-        const known = new Set((await q("SELECT s.paseo_id FROM subagents s JOIN agent_runs r ON r.id = s.run_id WHERE r.parent_run_id = $1", [runId])).map((r) => r.paseo_id));
-        for (const s of found.filter((f) => !known.has(f.id))) {
-          const id = await insert(q, "agent_runs", { project_id: parent.project_id, parent_run_id: runId, agent: "subagent", model: s.model, task: s.task || "(not named)" });
-          await q("INSERT INTO subagents VALUES ($1, $2)", [id, s.id]);
-        }
-      }),
-    subagents: (runId: number) =>
-      tx(async (q) => (await q(
-        `SELECT id, task, status, result_type AS type, result AS summary, sources, problems, used_by_parent AS used, used_reason AS reason FROM agent_runs WHERE parent_run_id = $1 ORDER BY id`, [runId],
-      )) as { id: number; task: string; status: string; type: string | null; summary: string | null; sources: string | null; problems: string | null; used: boolean | null; reason: string | null }[]),
     /** What the reader needs beside the text of a document. */
     documentPage: (documentId: number) =>
       tx(async (q) => {
@@ -291,17 +254,6 @@ export function createRecords(db: Db) {
         };
       }),
 
-    startRun: (r: { projectId: number; parentRunId?: number; agent: string; model?: string; task: string }) =>
-      tx(async (q) => {
-        if (r.parentRunId) {
-          const parent = await one(q, "agent_runs", r.parentRunId);
-          check(parent.project_id === r.projectId, "The parent run belongs to another project");
-        }
-        return insert(q, "agent_runs", {
-          project_id: r.projectId, parent_run_id: r.parentRunId, agent: r.agent, model: r.model, task: r.task,
-        });
-      }),
-
     /** Paseo reports tokens for the last turn only, so they are added up here. */
     addTokens: (runId: number, tokensIn: number, tokensOut: number) =>
       tx(async (q) => {
@@ -316,44 +268,6 @@ export function createRecords(db: Db) {
         await one(q, "agent_runs", runId);
         const ended = status === "finished" || status === "stopped";
         await q(`UPDATE agent_runs SET status = $2, ended_at = ${ended ? "now()" : "NULL"} WHERE id = $1`, [runId, status]);
-      }),
-
-    recordSubagentReport: (
-      runId: number,
-      r: { type: "research" | "code" | "test" | "review"; summary: string; sources: string; problems: string; used: boolean; usedReason: string },
-    ) =>
-      tx(async (q) => {
-        check((await one(q, "agent_runs", runId)).parent_run_id, "Only a subagent hands in a subagent report");
-        filled({ summary: r.summary, usedReason: r.usedReason });
-        await q(
-          `UPDATE agent_runs SET status = 'finished', ended_at = now(), result_type = $2, result = $3, sources = $4, problems = $5, used_by_parent = $6, used_reason = $7 WHERE id = $1`,
-          [runId, r.type, r.summary, r.sources, r.problems, r.used, r.usedReason],
-        );
-      }),
-
-    draftScope: (s: { projectId: number; runId?: number; goal: string; outOfScope: string; items: Item[] }) =>
-      tx(async (q) => {
-        filled({ goal: s.goal, "out of scope": s.outOfScope });
-        check(s.items.length, "A scope needs at least one item");
-        check(new Set(s.items.map((i) => i.key)).size === s.items.length, "Two scope items have the same key");
-        for (const i of s.items) filled({ [`${i.key} description`]: i.description, [`${i.key} how checked`]: i.howChecked, [`${i.key} pass condition`]: i.passCondition });
-        // An approved scope stays current until its replacement is approved.
-        await q("UPDATE scopes SET replaced_at = now() WHERE project_id = $1 AND replaced_at IS NULL AND status <> 'approved'", [s.projectId]);
-        const [last] = await q("SELECT coalesce(max(version), 0)::INTEGER AS v FROM scopes WHERE project_id = $1", [s.projectId]);
-        const base = { project_id: s.projectId, created_by_run: s.runId };
-        const id = await insert(q, "scopes", { ...base, version: last!.v + 1, goal: s.goal, out_of_scope: s.outOfScope });
-        for (const i of s.items)
-          await insert(q, "scope_items", {
-            ...base, scope_id: id, item_key: i.key, description: i.description, how_checked: i.howChecked, pass_condition: i.passCondition,
-          });
-        return id;
-      }),
-
-    decideScope: (scopeId: number, d: { approved: boolean; by: string; note?: string }) =>
-      tx(async (q) => {
-        const scope = await decide(q, "scopes", scopeId, d);
-        if (d.approved)
-          await q("UPDATE scopes SET replaced_at = now() WHERE project_id = $1 AND id <> $2 AND replaced_at IS NULL", [scope.project_id, scopeId]);
       }),
 
     /** Saves what a code scan found. Leave out runId for edits made outside CodeLedger. */
@@ -439,82 +353,6 @@ export function createRecords(db: Db) {
         return { changed };
       }),
 
-    recordBuild: (b: { runId: number; scopeId: number; location: string; whatChanged: string; why: string; knownGaps: string }) =>
-      tx(async (q) => {
-        const run = await one(q, "agent_runs", b.runId);
-        const scope = await one(q, "scopes", b.scopeId);
-        check(!run.parent_run_id, "A subagent can't hand in the finished build");
-        check(run.project_id === scope.project_id, "The run and the scope belong to different projects");
-        check(scope.status === "approved" && !scope.replaced_at, "The scope isn't approved, or a newer one replaced it");
-        filled({ "what changed": b.whatChanged, why: b.why, "known gaps": b.knownGaps });
-        const [tries] = await q("SELECT count(*)::INTEGER AS n FROM outputs WHERE created_by_run = $1", [b.runId]);
-        check(tries!.n < MAX_TRIES, `This job already used its ${MAX_TRIES} tries`);
-        const code = await q(
-          `SELECT v.id, v.fingerprint FROM function_versions v JOIN functions f ON f.id = v.function_id
-           WHERE f.project_id = $1 AND v.replaced_at IS NULL AND f.removed_at IS NULL ORDER BY v.id`,
-          [run.project_id],
-        );
-        check(code.length, "There is no scanned code to build from");
-        const id = await insert(q, "outputs", {
-          project_id: run.project_id, created_by_run: b.runId, scope_id: b.scopeId, loop_number: tries!.n + 1, location: b.location,
-          fingerprint: fingerprint(code.map((c) => c.fingerprint).join()), what_changed: b.whatChanged, why: b.why, known_gaps: b.knownGaps,
-        });
-        await q(
-          `INSERT INTO output_functions SELECT $1::INTEGER, v.id FROM function_versions v JOIN functions f ON f.id = v.function_id
-           WHERE f.project_id = $2 AND v.replaced_at IS NULL AND f.removed_at IS NULL ORDER BY v.id`,
-          [id, run.project_id],
-        );
-        return id;
-      }),
-
-    saveTest: (t: { projectId: number; runId?: number; name: string; code: string; parts?: Parts }) =>
-      tx(async (q) => {
-        const id = await saveVersion(q, "tests", t, fingerprint(t.code), { code_text: t.code });
-        if (t.parts) await q("INSERT INTO test_parts VALUES ($1, $2) ON CONFLICT DO NOTHING", [id, JSON.stringify(t.parts)]);
-        return id;
-      }),
-
-    saveTestData: (t: { projectId: number; runId?: number; name: string; location: string; bytes: Uint8Array }) =>
-      tx((q) =>
-        saveVersion(q, "test_data", t, fingerprint(t.bytes), {
-          location: t.location, size_bytes: t.bytes.byteLength,
-          content: t.bytes.byteLength <= COPY_LIMIT ? blobValue(t.bytes) : null,
-        }),
-      ),
-
-    /** ranVersions: the function versions that test coverage saw. Constants in the same files are added here. */
-    recordTestRun: (r: {
-      outputId: number; itemId: number; testId?: number; testDataId?: number;
-      result: "passed" | "failed" | "could not check"; error?: string; decidedBy?: string; ranVersions?: number[];
-    }) =>
-      tx(async (q) => {
-        const output = await one(q, "outputs", r.outputId);
-        const item = await one(q, "scope_items", r.itemId);
-        check(item.scope_id === output.scope_id, "That scope item isn't part of this build's scope");
-        check(r.testId || r.decidedBy, "A result needs a test, or the person who checked it by hand");
-        check(!(r.decidedBy && r.result === "could not check"), "A check by hand must be passed or failed");
-        check(r.result === "passed" || r.error?.trim(), "Say what failed, or why it couldn't be checked");
-        for (const [table, id] of [["tests", r.testId], ["test_data", r.testDataId]] as const)
-          if (id) check((await one(q, table, id)).project_id === output.project_id, `That row in ${table} belongs to another project`);
-        const ran = [...new Set(r.ranVersions ?? [])];
-        const id = await insert(q, "test_runs", {
-          project_id: output.project_id, created_by_run: output.created_by_run, output_id: r.outputId, scope_item_id: r.itemId,
-          test_id: r.testId, test_data_id: r.testDataId, result: r.result, error: r.error, decided_by: r.decidedBy,
-        });
-        if (ran.length) {
-          const inBuild = await q(
-            `SELECT v.id, f.file_path, f.kind FROM output_functions o JOIN function_versions v ON v.id = o.function_version_id
-             JOIN functions f ON f.id = v.function_id WHERE o.output_id = $1`,
-            [r.outputId],
-          );
-          const files = new Set(inBuild.filter((f) => ran.includes(f.id)).map((f) => f.file_path));
-          check(ran.every((v) => inBuild.some((f) => f.id === v)), "The test ran code that isn't in this build");
-          const all = inBuild.filter((f) => ran.includes(f.id) || (f.kind === "rest of file" && files.has(f.file_path)));
-          await q("INSERT INTO test_run_functions SELECT $1::INTEGER, unnest($2::INTEGER[])", [id, listValue(all.map((f) => f.id))]);
-        }
-        return id;
-      }),
-
     /** What the agent is told before it writes the document. */
     prepareDocument: (outputId: number) =>
       tx(async (q) => {
@@ -545,8 +383,6 @@ export function createRecords(db: Db) {
     submitDocument: (d: { outputId: number; markdown: string; splitKey: string }) =>
       tx(async (q) => {
         const output = await one(q, "outputs", d.outputId);
-        const problem = await notPassed(q, output);
-        check(!problem, `This build hasn't passed its check: ${problem}`);
         await split(q, output, d.markdown, d.splitKey);
         await q("UPDATE documents SET replaced_at = now() WHERE output_id = $1 AND replaced_at IS NULL", [d.outputId]);
         const [last] = await q("SELECT coalesce(max(version), 0)::INTEGER AS v FROM documents WHERE output_id = $1", [d.outputId]);
@@ -559,7 +395,7 @@ export function createRecords(db: Db) {
     /** Approving cuts the document and saves its entries in the same step, so there is never one without the other. */
     decideDocument: (documentId: number, d: { approved: boolean; by: string; note?: string }) =>
       tx(async (q) => {
-        const doc = await decide(q, "documents", documentId, d);
+        const doc = await decide(q, documentId, d);
         if (!d.approved) return;
         const output = await one(q, "outputs", doc.output_id);
         const { entries, attempts } = await split(q, output, doc.full_text, doc.split_key);
@@ -590,26 +426,15 @@ export function createRecords(db: Db) {
 }
 export type Records = ReturnType<typeof createRecords>;
 
-async function decide(q: Query, table: "scopes" | "documents", id: number, d: { approved: boolean; by: string; note?: string }) {
-  const row = await one(q, table, id);
+async function decide(q: Query, id: number, d: { approved: boolean; by: string; note?: string }) {
+  const row = await one(q, "documents", id);
   check(row.status === "waiting" && !row.replaced_at, "This was already decided, or a newer version replaced it");
   check(d.approved || d.note?.trim(), "Rejecting needs a reason");
   filled({ "who decided": d.by });
-  await q(`UPDATE ${table} SET status = $2, decided_by = $3, decided_at = now(), decision_note = $4 WHERE id = $1`, [
+  await q(`UPDATE documents SET status = $2, decided_by = $3, decided_at = now(), decision_note = $4 WHERE id = $1`, [
     id, d.approved ? "approved" : "rejected", d.by, d.note,
   ]);
   return row;
-}
-
-async function saveVersion(
-  q: Query, table: "tests" | "test_data", t: { projectId: number; runId?: number; name: string }, print: string, rest: Record<string, unknown>,
-): Promise<number> {
-  const [old] = await q(`SELECT id, version, fingerprint FROM ${table} WHERE project_id = $1 AND name = $2 AND replaced_at IS NULL`, [t.projectId, t.name]);
-  if (old?.fingerprint === print) return old.id;
-  if (old) await q(`UPDATE ${table} SET replaced_at = now() WHERE id = $1`, [old.id]);
-  return insert(q, table, {
-    project_id: t.projectId, created_by_run: t.runId, name: t.name, version: (old?.version ?? 0) + 1, fingerprint: print, ...rest,
-  });
 }
 
 const explaining = async (q: Query, output: Row) => (await q("SELECT 1 FROM jobs WHERE run_id = $1 AND kind = 'explain'", [output.created_by_run])).length > 0;
@@ -634,16 +459,4 @@ async function split(q: Query, output: Row, markdown: string, key: string) {
   const cut = splitDocument(markdown, key, { required: fnIds(required), inBuild: fnIds(all), inProject: fnIds(known.map((f) => f.id)) });
   check(cut.ok, `The document can't be split:\n${cut.ok ? "" : cut.errors.join("\n")}`);
   return cut;
-}
-
-/** Uses the latest run of each test. A check by hand replaces the run of the same test. Returns the first scope item that keeps this build from passing, or null. */
-async function notPassed(q: Query, output: Row): Promise<string | null> {
-  const [bad] = await q(
-    `WITH latest AS (SELECT r.* FROM test_runs r LEFT JOIN tests t ON t.id = r.test_id WHERE r.output_id = $1
-       QUALIFY row_number() OVER (PARTITION BY r.scope_item_id, coalesce(t.name, '') ORDER BY r.id DESC) = 1)
-     SELECT i.item_key, coalesce(l.result, 'not checked') AS result FROM scope_items i LEFT JOIN latest l ON l.scope_item_id = i.id
-     WHERE i.scope_id = $2 AND l.result IS DISTINCT FROM 'passed' ORDER BY i.id LIMIT 1`,
-    [output.id, output.scope_id],
-  );
-  return bad ? `${bad.item_key} ${bad.result}` : null;
 }

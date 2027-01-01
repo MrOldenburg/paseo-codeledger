@@ -48,11 +48,10 @@ test("every language: functions get their names, their own code, and a link to w
   assert.deepEqual(wrong, []);
 });
 
-test("a syntax error is told by the language itself, and an empty folder is refused", async () => {
+test("a file with a syntax error is still read, and an empty folder is refused", async () => {
   const dir = await mkdtemp(path.join(root, "x-"));
   await assert.rejects(scanCode(dir), /has no code in a language this can read: JavaScript/);
   await writeFile(path.join(dir, "a.py"), "def f(:\n  pass\n");
-  await assert.rejects(scanCode(dir, true), /does not compile \(python3 syntax\)[\s\S]*SyntaxError/);
   assert.ok((await scanCode(dir)).pieces.length);
 });
 

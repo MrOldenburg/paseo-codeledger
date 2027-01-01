@@ -9,11 +9,12 @@ const localModel = z.object({
   url: z.string().trim().max(500).default("http://127.0.0.1:8080"),
   /** What the server calls it. Empty: nothing is set up yet. */
   model: z.string().trim().max(200).default(""),
-  /** Starts the server when it's needed. Empty: it is started by hand. */
-  command: z.string().trim().max(2000).default(""),
-  /** A Paseo provider and model that runs a coding agent on this server, for jobs that change files. Empty: it only writes notes. */
-  agent: z.string().trim().max(200).default(""),
-  memoryGb: z.number().min(0).max(1000).default(20),
+  /** The most functions in one request. With too many, a small model begins to mix things up. */
+  functions: z.number().int().min(1).max(50).default(15),
+  /** The most characters of code in one request. A single function that is longer still goes as a whole. */
+  code: z.number().int().min(1000).max(200_000).default(25_000),
+  /** Has the model compare each document with the code, and correct it, before it is kept. */
+  check: z.boolean().default(true),
 });
 export type LocalModel = z.infer<typeof localModel>;
 export const modelSettings = defineSettings({ id: "local-model", scope: "host", version: 1, schema: localModel });

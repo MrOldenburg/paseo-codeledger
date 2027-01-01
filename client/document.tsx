@@ -2,7 +2,7 @@ import { type PluginSurfaceProps, type PluginWorkspacePanelProps, useRpc, useWor
 import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
-import { inShort, isNamed, linkable } from "../shared/names";
+import { fenced, inShort, isNamed, linkable } from "../shared/names";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { decideJob, findFunctions, type FunctionView, type JobView, readFunction, readJob, readPath, readReach } from "../shared/job";
 import { Pane, Spot } from "./pane";
@@ -88,7 +88,7 @@ function Approve({ theme, job }: { theme: Theme; job: number }) {
 }
 
 /** Finds functions and documents by plain words. The one who shows it can keep what is typed. */
-export function FunctionSearch({ theme, workspaceId, project, open, openDocument, typed: given, setTyped: give, placeholder = "Find a function by its name, or by what it does", children }: { theme: Theme; workspaceId?: string; project?: number; open: (functionId: number) => void; openDocument?: (job: number) => void; typed?: string; setTyped?: (text: string) => void; placeholder?: string; /** Between the box and what was found. */ children?: ReactNode }) {
+export function FunctionSearch({ theme, workspaceId, project, open, openDocument, typed: given, setTyped: give, placeholder = "Find a function by its name, or by what it does" }: { theme: Theme; workspaceId?: string; project?: number; open: (functionId: number) => void; openDocument?: (job: number) => void; typed?: string; setTyped?: (text: string) => void; placeholder?: string; }) {
   const find = useRpc(findFunctions);
   const [own, setOwn] = useState("");
   const typed = given ?? own, setTyped = give ?? setOwn, text = typed.trim();
@@ -104,7 +104,6 @@ export function FunctionSearch({ theme, workspaceId, project, open, openDocument
         <TextInput accessibilityLabel="Find a function" value={typed} onChangeText={setTyped} placeholder={placeholder} placeholderTextColor={theme.colors.foregroundMuted} autoCapitalize="none" autoCorrect={false} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} style={[{ flex: 1, color: theme.colors.foreground, paddingVertical: 11 }, { outlineStyle: "none" } as object /* the box around it shows the focus */]} />
         {typed ? <Pressable accessibilityRole="button" accessibilityLabel="Clear" onPress={() => setTyped("")} style={{ padding: 4 }}><Icon name="X" size={14} color={theme.colors.foregroundMuted} /></Pressable> : null}
       </View>
-      {children}
       {text.length > 1 ? (
         <View>
           {error ? <Text style={muted}>{error.message}</Text> : null}
@@ -129,7 +128,7 @@ export function JobDocument({ theme, job, at, open }: { theme: Theme; job: numbe
       <DocumentView page={page} theme={theme} at={at} open={open} />
     </View>
   );
-  return <Text style={{ color: theme.colors.foregroundMuted }}>{query.error?.message ?? (query.isPending ? "Loading..." : "This job has no document yet.")}</Text>;
+  return <Text style={{ color: theme.colors.foregroundMuted }}>{query.error?.message ?? (query.isPending ? "Loading..." : "There is no document yet.")}</Text>;
 }
 
 /** The tab says what is in it. */
@@ -270,7 +269,7 @@ export function FunctionCard({ theme, id, open, openJob, openDocument, showInDat
   const muted = { color: theme.colors.foregroundMuted };
   if (!f) return <Text style={muted}>{error?.message ?? "Loading..."}</Text>;
   const action = (label: string, go: () => void) => <Text accessibilityRole="link" onPress={go} style={[text, { textDecorationLine: "underline" }]}>{label}</Text>;
-  const code = (body: string, language: string) => <Markdown>{`~~~~${language}\n${body}\n~~~~`}</Markdown>;
+  const code = (body: string, language: string) => <Markdown>{fenced(body, language)}</Markdown>;
   const links = (name: string, all: { id: number; name: string }[]) => (
     <Section theme={theme} title={name} detail={all.length ? `${all.length}` : "nothing"} folds first={all.length < 9}>
       {all.length ? () => (
@@ -305,7 +304,7 @@ export function FunctionCard({ theme, id, open, openJob, openDocument, showInDat
       {links("Used by", f.usedBy)}
       <Section theme={theme} title="What a change affects" folds first={false}>{() => <Reach theme={theme} id={id} open={open} />}</Section>
       <Section theme={theme} title="How it leads to another function" folds first={false}>{() => <Path theme={theme} id={id} workspaceId={f.workspaceId ?? undefined} open={open} />}</Section>
-      {f.triedBefore.length ? <Section theme={theme} title="Tried and rejected" folds>{() => f.triedBefore.map((t, i) => <Markdown key={i}>{t}</Markdown>)}</Section> : null}
+      {f.triedBefore.length ? <Section theme={theme} title="Tried and rejected" folds>{() => f.triedBefore.map((t, i) => <Markdown key={i}>{linkable(t)}</Markdown>)}</Section> : null}
       {f.explanation ? codeOf : null}
     </View>
   );

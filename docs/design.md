@@ -5,41 +5,35 @@
 CodeLedger documents what agents build while they build it, and makes that record easy to move through: from a mention to the function beside it, and from there to its links and its lineage. Saving tokens and time is a side effect, because the main model can use the same record instead of searching. The roles follow from that:
 
 - **The main model writes the code.** It isn't used as a manager of weaker models.
-- **The local model documents.** It works in the background, between the turns of an agent, and never changes code.
+- **The local model documents.** It works in the background, between the turns of an agent, and never changes code. It has no tools.
 - **The database joins them.** The local model doesn't report to the main model. It writes to the record, and the main model looks up what it needs.
 
 What this saves is in [measurements.md](measurements.md).
 
 ## Principles
 
-- **The record is made along with the code.** Versions and links are saved after each agent turn, and notes follow once the project is quiet.
-- **The agent explains, CodeLedger measures.** Test results, dates, token counts, changed code and links are recorded by the plugin, never taken from the agent's word.
-- **The process lives in code.** An agent hands in a form to end its step. It never chooses the next one.
-- **History is kept.** Changed code, tests and documents become new versions. Only removing a project deletes its records.
-- **"Could not check" is never a pass.** It goes to a person.
+- **The record is made along with the code.** Versions and links are saved after each agent turn, and notes follow right after.
+- **The agent explains, CodeLedger measures.** Dates, token counts, changed code and links are recorded by the plugin, never taken from the agent's word.
+- **The model only writes text.** What to read and what comes next is decided in code, and nothing a model writes is ever run.
+- **History is kept.** Changed code and documents become new versions. Only removing a project deletes its records.
 
-## A coding job
+## Who can do what
 
-| Step | Who | Ends when |
+| | Gets | Can do |
 |---|---|---|
-| Scope | Agent | A person approves the goal, the items, how each is checked and the commands to run |
-| Tests | Agent | Every item has a test, or a reason why a person must check it |
-| Prove the tests | CodeLedger | Every test fails before the build. One that guards existing behavior may pass if it says so. |
-| Build | Agent | The build is handed in |
-| Check | CodeLedger | Every item has a result. Failures go back to the agent, up to three tries in all. |
-| Document | Agent | The document is complete and approved, automatically unless `CODELEDGER_APPROVAL=person` is set |
+| **Local model** | The code of the functions, who uses them, earlier notes, and the last exchange of the chat that changed them | Send text back. `server/local.ts` offers it no tools, which a test checks. |
+| **Claude, if chosen for the notes** | The list of functions | Read and search files, look up code and hand in the document. CodeLedger refuses every other request. |
+| **CodeLedger** | The project folders you added | Read code, run the language tools that find links, and write its own database |
 
-If a test is changed after the build began, the old version is also run on the new code and both results are kept.
+`rust-analyzer` can run build scripts of the project. So a Rust project waits for a click, and `scanner/sandbox.py` wraps the tool in Landlock rules, which need no rights to set up. It lists what may be read in the home folder rather than what may not.
 
-The agent can't run commands itself during a job. It has `ledger_compile` to check that the code compiles.
+Earlier versions had coding jobs, in which an agent changed code and commands were run. They are gone. Their records are still shown. So is the box for questions to the local model: a chat does that.
 
-CodeLedger runs the commands to prepare and test, and only ones a person approved, compared letter by letter. The agent lists them with the scope, so one approval normally covers both. Before the tests are proved and before each check, any command that isn't on the list stops the job until a person approves it or sends it back. `runTests` in `server/job.ts` checks the list once more before anything starts. Commands with invisible characters are refused, because the person would see something else than what runs.
-
-Approving a command doesn't cover what is in the files it runs. The agent can still change test files and scripts afterwards, and tests run with your user's rights, not in a sandbox.
+What a model writes is shown as Markdown, and a picture is fetched as soon as it is shown. `noPictures` in `shared/names.ts` keeps any from being shown, so that no text in a project's code can have a model send code to an address. The tools for Python and TypeScript don't run a project's own code; only `rust-analyzer` can.
 
 ## Split marks
 
-A job's document is one Markdown text, cut into an entry for each function at marks like these:
+A document is one Markdown text, cut into an entry for each function at marks like these:
 
 ```
 [[LEDGER-SPLIT 9f3ac27be1508d64 START function=fn_81 type=feature tags=combat,armor]]
@@ -61,7 +55,7 @@ A project is scanned again after an agent's turn, and once changes made outside 
 
 ## Notes
 
-With a local model set up, CodeLedger renews the notes of changed functions once a project is quiet. It waits while an agent is working there. If more than 50 functions change at once, such as when you switch branches, it asks first.
+With a local model set up, every ten seconds CodeLedger looks for missing notes and writes them, one after the other until none is left: first those of changed functions, then the rest. Projects take turns, one file each. If the server is silent for ten minutes or the connection breaks, the file rests and goes on once the server answers again. Before each file the code is scanned again, but only if a file or folder has changed. It waits while an agent is working there, and while other notes are being written. How much goes into one request, and whether the model checks its notes against the code, is set by the person (`shared/model.ts`). A function is never cut in half. When only part of a file is sent, the request says how many functions it has, so that the rest isn't taken for missing. It never asks: a project gets its first notes after a click, and that is the yes for all later ones.
 
 A full pass explains all functions again, in the order of the calls: a file comes after the files it uses. For each file the model gets the code, the notes so far, and what the functions around it do. The last job has no functions. It gets every file with its links and the first sentence of each note, and writes the overview. If that is too long for one reading, it gets fewer functions of each file, then fewer files, and is told how many were left out. Documents whose notes have all been renewed are marked as replaced.
 
@@ -73,7 +67,7 @@ One DuckDB file holds all projects. Only the plugin opens it, because DuckDB let
 |---|---|
 | Work | `projects`, `jobs`, `agent_runs`, `subagents`, `scopes`, `scope_items`, `outputs` |
 | Code | `functions`, `function_versions`, `function_links`, `output_functions` |
-| Tests | `tests`, `test_parts`, `test_data`, `test_runs`, `side_runs`, `test_run_functions` |
+| Tests of old coding jobs | `tests`, `test_parts`, `test_data`, `test_runs`, `side_runs`, `test_run_functions` |
 | Documents | `documents`, `doc_entries`, `rejected_attempts` |
 
 Whether a scope item is proven or a note is out of date is worked out when you look, not stored, so it can't go stale.
@@ -83,7 +77,7 @@ Whether a scope item is proven or a note is out of date is worked out when you l
 | Folder | Contents |
 |---|---|
 | `client/` | The window, tabs and buttons in the Paseo app |
-| `server/` | Jobs, records, lookups and the local model |
+| `server/` | Notes, records, lookups and the local model |
 | `shared/` | Contracts between the two |
 | `scanner/` | The code scanners |
 | `scripts/` | Leaves the mark by which the plugin finds its own folder (`server/plugin-dir.ts`) |

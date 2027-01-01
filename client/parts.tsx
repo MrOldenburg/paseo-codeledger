@@ -6,6 +6,37 @@ import { explained, linkable } from "../shared/names";
 
 type Theme = PluginSurfaceProps["theme"];
 
+/** The one to press first is filled; what ends or deletes something is only text. */
+export function Button({ theme, label, spoken, kind = "plain", off, onPress }: { theme: Theme; label: string; /** For a screen reader, when the label alone doesn't say it. */ spoken?: string; kind?: "main" | "plain" | "quiet"; off?: boolean; onPress: () => void }) {
+  const c = theme.colors;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={spoken ?? label} accessibilityState={{ disabled: !!off }} disabled={off} onPress={onPress}
+      style={{ alignSelf: "flex-start", paddingVertical: 8, paddingHorizontal: kind === "quiet" ? 8 : 14, borderRadius: 8, borderWidth: 1, borderColor: kind === "plain" ? c.border : "transparent", backgroundColor: kind === "main" ? c.accent : kind === "plain" ? c.surface2 : "transparent", opacity: off ? 0.5 : 1 }}>
+      <Text style={{ color: kind === "main" ? c.accentForeground : kind === "plain" ? c.foreground : c.foregroundMuted, fontWeight: kind === "main" ? "600" : "400" }}>{label}</Text>
+    </Pressable>
+  );
+}
+export const Row = ({ children }: { children: ReactNode }) => <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>{children}</View>;
+
+/** One of several choices. */
+export const Choice = ({ theme, label, on, onPress }: { theme: Theme; label: string; on: boolean; onPress: () => void }) => (
+  <Pressable accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: on }} onPress={onPress} style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: on ? theme.colors.accent : theme.colors.border, backgroundColor: on ? theme.colors.surface2 : "transparent" }}>
+    <Text style={{ color: on ? theme.colors.foreground : theme.colors.foregroundMuted }}>{label}</Text>
+  </Pressable>
+);
+
+export const some = (n: number, of = "functions") => `${n.toLocaleString()} ${n === 1 ? of.slice(0, -1) : of}`;
+/** How far a row of notes is. */
+export function Progress({ theme, p }: { theme: Theme; p: { of: string; done: number; total: number; failed: number } }) {
+  const part = (n: number, color: string) => <View style={{ width: `${(100 * n) / Math.max(1, p.total)}%`, backgroundColor: color }} />;
+  return (
+    <View style={{ gap: 6 }}>
+      <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: p.total, now: p.done }} style={{ flexDirection: "row", height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: theme.colors.surface2 }}>{part(p.done, theme.colors.accent)}{part(p.failed, theme.colors.statusWarning)}</View>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>{p.done.toLocaleString()} of {some(p.total, p.of)}{p.failed ? ` · ${p.failed.toLocaleString()} didn't work out` : ""}</Text>
+    </View>
+  );
+}
+
 /** A part of a page: a line above it, a heading, and room around it. With `folds` it can be shut. */
 export function Section({ theme, title, detail, folds, first = true, children }: { theme: Theme; title: string; detail?: string; folds?: boolean; first?: boolean; children?: () => ReactNode }) {
   const [open, setOpen] = useState(first);

@@ -47,7 +47,7 @@ export function Leaf({ theme, name, says, detail, onPress }: { theme: Theme; nam
 }
 const Note = ({ theme, children }: { theme: Theme; children: ReactNode }) => <Text style={{ color: theme.colors.foregroundMuted, paddingVertical: 4 }}>{children}</Text>;
 
-/** The jobs of a project, or of all, newest first. The many that only write notes are one line. */
+/** What was written for a project, or for all, newest first. Coding jobs are from before they were removed. */
 export function JobList({ theme, here, show, without }: Shared & { here?: Project; /** Shown above it already. */ without: number[] }) {
   const { data, error } = useJobs();
   if (!data) return <Note theme={theme}>{error?.message ?? "Loading..."}</Note>;
@@ -56,8 +56,10 @@ export function JobList({ theme, here, show, without }: Shared & { here?: Projec
   const list = (all: typeof own) => <View>{all.map((j) => <Leaf key={j.id} theme={theme} name={j.title || shorten(j.task)} says={[here ? null : j.project, j.stage === "stopped" && j.kind === "explain" ? "No usable note, or stopped" : SAYS[j.stage] ?? j.stage].filter(Boolean).join(" · ")} detail={ago(j.at)} onPress={() => show({ kind: "job", job: j.id })} />)}</View>;
   return (
     <View style={{ gap: 8 }}>
-      {builds.length ? list(builds) : <Note theme={theme}>No jobs yet. In a job, an agent agrees with you on what to do, writes tests first, and hands in proof that it works.</Note>}
-      {notes.length ? <Branch theme={theme} title="Note writing" result={`${done} done${notes.length > done ? `, ${notes.length - done} without a result` : ""}`}>{() => <>{list(notes.slice(0, 50))}{notes.length > 50 ? <Note theme={theme}>and {notes.length - 50} older</Note> : null}</>}</Branch> : null}
+      {own.length ? null : <Note theme={theme}>None yet.</Note>}
+      {notes.length ? <Text style={{ color: theme.colors.foregroundMuted }}>{done} done{notes.length > done ? `, ${notes.length - done} stopped or didn't work out. Their functions keep the note they had. Those without any are counted on Home, where you can have them tried again.` : ""}</Text> : null}
+      {list(notes.slice(0, 50))}{notes.length > 50 ? <Note theme={theme}>and {notes.length - 50} older</Note> : null}
+      {builds.length ? <Branch theme={theme} title="Old coding jobs" result={`${builds.length}`}>{() => list(builds)}</Branch> : null}
     </View>
   );
 }

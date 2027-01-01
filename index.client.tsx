@@ -22,7 +22,7 @@ export default function contribute(client: PluginClientContext) {
   // One tab for each function, document and job. Opening one again goes to its tab.
   client.addWorkspacePanel({ id: "document", title: "Document", icon: "FileText", params: z.object({ job: z.number(), at: z.number().optional() }), identity: (p) => `${p.job}`, Component: DocumentPanel });
   client.addWorkspacePanel({ id: "function", title: "Function", icon: "Braces", params: z.object({ id: z.number().optional(), name: z.string().optional() }), identity: (p) => `${p.id ?? p.name ?? ""}`, Component: FunctionPanel });
-  client.addWorkspacePanel({ id: "job", title: "Job", icon: "ListTree", params: z.object({ job: z.number() }), identity: (p) => `${p.job}`, Component: JobTab });
+  client.addWorkspacePanel({ id: "job", title: "Notes written", icon: "ListTree", params: z.object({ job: z.number() }), identity: (p) => `${p.job}`, Component: JobTab });
   const openBeside = (workspaceId: string, side: Side) => openTab(client.workspaceLayout(workspaceId), side);
   // All of it beside the chat. What is clicked there opens in the second window.
   const Beside = ({ params, ...props }: PluginWorkspacePanelProps<{ function?: number }>) => <LedgerScreen {...props} layout={{ ...props.layout, compact: true }} params={params.function ? { function: String(params.function) } : {}} openBeside={openBeside} />;

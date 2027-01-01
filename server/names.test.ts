@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ago, explained, inShort, isNamed, linkable, NAME } from "../shared/names.ts";
+import { ago, explained, fenced, inShort, isNamed, linkable, NAME } from "../shared/names.ts";
 
 test("names in a chat are found, files are not, and they lead to the function meant", () => {
   const first = (s: string) => NAME.exec(s)?.[0];
@@ -22,4 +22,11 @@ test("ago is short, and becomes a date after a week", () => {
   const now = Date.UTC(2026, 11, 29, 12), before = (minutes: number) => ago(now - minutes * 60_000, now);
   assert.deepEqual([0, 1, 59, 60, 150, 60 * 24, 60 * 24 * 3].map(before), ["just now", "1 minute ago", "59 minutes ago", "1 hour ago", "2 hours ago", "1 day ago", "3 days ago"]);
   assert.match(before(60 * 24 * 30), /2026/);
+});
+
+test("no picture is ever shown from a model's text, and shown code can't get out of its frame", () => {
+  // In blocks too: what looks like one here may not be one to whoever draws it.
+  for (const t of ["![x](https://e.com/?q=code)", "![a[b]c][r]\n[r]: https://e.com", "```\n~~~\n```\n![x](https://e.com)", '<img src="https://e.com">', "< IMG src=x>"]) assert.doesNotMatch(linkable(t), /!\[|<\s*img/i);
+  assert.equal(linkable("[a](b.ts) a < b, Vec<String>"), "[a](b.ts) a < b, Vec<String>");
+  assert.equal(fenced("a\n~~~~~\n![x](y)", "ts"), "~~~~~~ts\na\n~~~~~\n![x](y)\n~~~~~~");
 });

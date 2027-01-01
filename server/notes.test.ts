@@ -4,7 +4,7 @@ import { openDb } from "./db.ts";
 import { createNotes, outdated } from "./notes.ts";
 import { createRecords } from "./records.ts";
 
-test("only code that changed or came after the first note needs a new one", async () => {
+test("once a project has a note, all that lacks one needs it, and what changed goes first", async () => {
   const db = await openDb(":memory:"), records = createRecords(db);
   const projectId = await records.openProject({ name: "x", folder: "/x", language: "TypeScript" });
   const piece = (n: string, more = "") => ({ name: n, file: `${n}.ts`, code: n + more + "x".repeat(250) });
@@ -15,35 +15,52 @@ test("only code that changed or came after the first note needs a new one", asyn
   await db.tx((q) => q(`INSERT INTO documents (project_id, output_id, version, full_text, split_key) SELECT $1, max(id), 1, '', 'k' FROM outputs`, [projectId]));
   await db.tx((q) => q(`INSERT INTO doc_entries (project_id, document_id, function_version_id, explanation, entry_type, tags)
     SELECT $1, (SELECT max(id) FROM documents), v.id, 'x', 'helper', ['t'] FROM function_versions v JOIN functions f ON f.id = v.function_id WHERE f.name = 'a'`, [projectId]));
-  assert.deepEqual(await outdated(db, projectId), []);
+  assert.deepEqual(await outdated(db, projectId), [{ file: "never.ts", n: 1, changed: 0 }]);
   await scan(piece("a", "2"), piece("never"), piece("fresh"));
-  assert.deepEqual(await outdated(db, projectId), [{ file: "a.ts", n: 1 }, { file: "fresh.ts", n: 1 }]);
+  assert.deepEqual(await outdated(db, projectId), [{ file: "a.ts", n: 1, changed: 1 }, { file: "fresh.ts", n: 1, changed: 0 }, { file: "never.ts", n: 1, changed: 0 }]);
   await db.close();
 });
 
-test("notes wait until it's quiet, skip what fails, and stop when there is nothing left", async () => {
+test("notes are written one after the other, skip what fails, and stop when there is nothing left", async () => {
   let left = ["bad", "good", "good2"], busy = 2;
   const wrote: string[] = [];
   let on = true;
-  const asked: number[] = [];
-  const notes = createNotes({ on: () => on, ask: (_, n) => asked.push(n), outdated: async () => left.map((file) => ({ file, n: 1 })), busy: async () => busy-- > 0, write: async (_, f) => { wrote.push(f); if (f === "bad") return false; left = left.filter((x) => x !== f); return true; } }, 10, 3);
-  const settle = () => new Promise((r) => setTimeout(r, 150));
-  notes.later(1); notes.later(1);
-  await settle();
-  assert.deepEqual(wrote, ["bad", "good", "good2"]);
-  notes.later(1); await settle();
+  const notes = createNotes({ on: () => on, outdated: async () => left.map((file) => ({ file, n: 1 })), busy: async () => (busy-- > 0 ? "It waits." : null), write: async (_, f) => { wrote.push(f); if (f === "bad") return false; left = left.filter((x) => x !== f); return true; } });
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+  notes.look(1); await settle();
+  assert.deepEqual(wrote, []); // somebody works there
+  notes.look(1); await settle();
+  notes.look(1); await settle();
+  assert.deepEqual(wrote, ["bad", "good", "good2"]); // in one go
+  assert.match((await notes.waits(1))!, /no usable note came out/);
+  notes.look(1); await settle();
   assert.equal(wrote.length, 3);
   notes.changed(1, ["bad"]); await settle();
   assert.equal(wrote.length, 4);
-  left = ["1", "2", "3", "4"]; notes.later(1); await settle(); notes.later(1); await settle();
-  assert.deepEqual([wrote.length, asked, notes.waiting()], [4, [4], [{ project: 1, functions: 4 }]]); // too many: asks, once
-  const four = left; left = []; notes.later(1); await settle();
-  assert.deepEqual(notes.waiting(), []); // switched back: nothing to ask anymore
-  left = four; notes.later(1); await settle();
-  assert.deepEqual(asked, [4, 4]);
-  notes.allow(1); await settle();
-  assert.deepEqual([wrote.length, notes.waiting()], [8, []]);
+  left = Array.from({ length: 60 }, (_, i) => `${i}`); notes.look(1); notes.look(1); await settle();
+  assert.equal(wrote.length, 64); // however many they are, nobody is asked, and none is written twice
   on = false; left = ["more"]; notes.changed(1, ["more"]); await settle();
-  assert.equal(wrote.length, 8); // switched off
+  assert.equal(wrote.length, 64); // switched off
+  notes.close();
+});
+
+test("projects take turns", async () => {
+  const left: Record<number, string[]> = { 1: ["a", "b"], 2: ["c", "d"] }, wrote: string[] = [];
+  const notes = createNotes({ on: () => true, outdated: async (p) => left[p]!.map((file) => ({ file })), busy: async (p) => { notes.look(p); return null; }, write: async (p, f) => { wrote.push(f); left[p]!.shift(); return true; } });
+  notes.look(1); notes.look(2);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(wrote, ["a", "c", "b", "d"]);
+  notes.close();
+});
+
+test("a project that is being removed is left alone", async () => {
+  const wrote: string[] = [];
+  const notes = createNotes({ on: () => true, outdated: async () => (wrote.length ? [] : [{ file: "a" }]), busy: async () => null, write: async (_, f) => { wrote.push(f); return true; } });
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  notes.look(1); notes.leave(1, true); await settle(); // also when it was about to begin
+  notes.look(1); await settle();
+  assert.deepEqual(wrote, []);
+  notes.leave(1, false); notes.look(1); await settle();
+  assert.deepEqual(wrote, ["a"]);
   notes.close();
 });

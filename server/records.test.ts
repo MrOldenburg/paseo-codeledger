@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { createAnswers } from "./answers.ts";
-import { openDb } from "./db.ts";
+import { type Db, openDb } from "./db.ts";
 import { createRecords, type Link, type Piece } from "./records.ts";
 import { endMark, startMark, triedMark } from "./split.ts";
 
@@ -32,37 +32,72 @@ const items = [
   { key: "S2", description: "Looks right", howChecked: "by hand", passCondition: "Sam agrees" },
 ];
 
+/** What coding jobs left behind in older versions. Nothing writes it anymore, but it is still shown. */
+function oldJobs(db: Db) {
+  const add = (table: string, row: Record<string, unknown>) => db.tx(async (q) => {
+    const names = Object.keys(row);
+    return (await q(`INSERT INTO ${table} (${names.join(", ")}) VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING id`, Object.values(row)))[0]!.id as number;
+  });
+  const all = (sql: string, ...values: unknown[]) => db.tx((q) => q(sql, values));
+  let tries = 0;
+  return {
+    startRun: (r: { projectId: number; task: string }) => add("agent_runs", { project_id: r.projectId, agent: "claude", task: r.task }),
+    async scope(projectId: number, runId: number) {
+      const base = { project_id: projectId, created_by_run: runId };
+      const id = await add("scopes", { ...base, version: 1, goal: "Damage works", out_of_scope: "Healing", status: "approved", decided_by: "Sam" });
+      for (const i of items) await add("scope_items", { ...base, scope_id: id, item_key: i.key, description: i.description, how_checked: i.howChecked, pass_condition: i.passCondition });
+      return id;
+    },
+    async build(projectId: number, runId: number, scopeId: number) {
+      const id = await add("outputs", { project_id: projectId, created_by_run: runId, scope_id: scopeId, loop_number: ++tries, location: "/game", fingerprint: "x", what_changed: "Damage", why: "Asked for", known_gaps: "None" });
+      await all("INSERT INTO output_functions SELECT $1::INTEGER, v.id FROM function_versions v WHERE v.project_id = $2 AND v.replaced_at IS NULL", id, projectId);
+      return id;
+    },
+    test: async (projectId: number, runId: number, code: string, version = 1) => {
+      await all("UPDATE tests SET replaced_at = now() WHERE project_id = $1", projectId);
+      return add("tests", { project_id: projectId, created_by_run: runId, name: "armor test", version, fingerprint: code, code_text: code });
+    },
+    data: (projectId: number) => add("test_data", { project_id: projectId, name: "hits", version: 1, fingerprint: "x", location: "hits.csv", size_bytes: 6 }),
+    async testRun(r: { outputId: number; itemId: number; testId?: number; testDataId?: number; result: string; error?: string; decidedBy?: string; ranVersions?: number[] }) {
+      const [o] = await all("SELECT project_id, created_by_run FROM outputs WHERE id = $1", r.outputId);
+      const id = await add("test_runs", { project_id: o!.project_id, created_by_run: o!.created_by_run, output_id: r.outputId, scope_item_id: r.itemId, test_id: r.testId, test_data_id: r.testDataId, result: r.result, error: r.error, decided_by: r.decidedBy });
+      // With the constants of the files it ran through.
+      if (r.ranVersions?.length) await all(`INSERT INTO test_run_functions SELECT $1::INTEGER, v.id FROM output_functions o JOIN function_versions v ON v.id = o.function_version_id JOIN functions f ON f.id = v.function_id
+        WHERE o.output_id = $2 AND (v.id IN (${r.ranVersions.join()}) OR (f.kind = 'rest of file' AND f.file_path IN (SELECT g.file_path FROM function_versions w JOIN functions g ON g.id = w.function_id WHERE w.id IN (${r.ranVersions.join()}))))`, id, r.outputId);
+    },
+  };
+}
+
 /** A project taken from scope to approved document: one failure, one fix. */
 async function sample() {
   const file = path.join(dir, `${++files}.duckdb`);
   const db = await openDb(file);
   const rec = createRecords(db);
-  const ask = createAnswers(db);
+  const ask = createAnswers(db), old = oldJobs(db);
   const projectId = await rec.openProject({ name: "game", folder: "/game", language: "TypeScript" });
-  const runId = await rec.startRun({ projectId, agent: "claude", task: "Damage" });
-  const scopeId = await rec.draftScope({ projectId, runId, goal: "Damage works", outOfScope: "Healing", items });
+  const runId = await old.startRun({ projectId, task: "Damage" });
+  const scopeId = await old.scope(projectId, runId);
   const version = async (name: string) =>
     (await db.tx((q) => q("SELECT v.id FROM function_versions v JOIN functions f ON f.id = v.function_id WHERE f.name = $1 AND v.replaced_at IS NULL", [name])))[0]!.id as number;
   const itemIds = (await db.tx((q) => q("SELECT id FROM scope_items ORDER BY id"))).map((r) => r.id as number);
-  const build = () => rec.recordBuild({ runId, scopeId, location: "/game", whatChanged: "Damage", why: "Asked for", knownGaps: "None" });
+  const build = () => old.build(projectId, runId, scopeId);
   const scan = (calc: string, max?: string, outside = false) =>
     rec.recordScan({ projectId, runId: outside ? undefined : runId, pieces: pieces(calc, max), links, foundBy: "test scan", reasons: { calculate_damage: "Use a percentage" } });
-  return { file, db, rec, ask, projectId, runId, scopeId, itemIds, version, build, scan };
+  return { file, db, rec, old, ask, projectId, runId, scopeId, itemIds, version, build, scan };
 }
 
 async function finished() {
   const s = await sample();
-  await s.rec.decideScope(s.scopeId, { approved: true, by: "Sam" });
-  const testId = await s.rec.saveTest({ projectId: s.projectId, runId: s.runId, name: "armor test", code: "expect(50)" });
-  const testDataId = await s.rec.saveTestData({ projectId: s.projectId, name: "hits", location: "hits.csv", bytes: Buffer.from("100,50") });
+  const testId = await s.old.test(s.projectId, s.runId, "expect(50)");
+  const testDataId = await s.old.data(s.projectId);
   const ran = async () => [await s.version("calculate_damage"), await s.version("armor_percent")];
   await s.scan("attack - armor");
   const build1 = await s.build();
-  await s.rec.recordTestRun({ outputId: build1, itemId: s.itemIds[0]!, testId, testDataId, result: "failed", error: "got 0", ranVersions: await ran() });
+  await s.old.testRun({ outputId: build1, itemId: s.itemIds[0]!, testId, testDataId, result: "failed", error: "got 0", ranVersions: await ran() });
   await s.scan("attack * (1 - armor_percent())");
   const build2 = await s.build();
-  await s.rec.recordTestRun({ outputId: build2, itemId: s.itemIds[0]!, testId, testDataId, result: "passed", ranVersions: await ran() });
-  const byHand = () => s.rec.recordTestRun({ outputId: build2, itemId: s.itemIds[1]!, result: "passed", decidedBy: "Sam" });
+  await s.old.testRun({ outputId: build2, itemId: s.itemIds[0]!, testId, testDataId, result: "passed", ranVersions: await ran() });
+  const byHand = () => s.old.testRun({ outputId: build2, itemId: s.itemIds[1]!, result: "passed", decidedBy: "Sam" });
   const write = async (change = (text: string) => text) => {
     const p = await s.rec.prepareDocument(build2);
     const entry = (f: { mark: string; name: string }) =>
@@ -120,11 +155,11 @@ test("question 4: what was tried and why it failed", async () => {
   const s = await finished();
   const again = { outputId: s.build2, itemId: s.itemIds[0]!, testDataId: s.testDataId, ranVersions: await s.ran() };
   // Same everything, other result, and a shorter path through the code: unreliable, not a code change.
-  await s.rec.recordTestRun({ ...again, testId: s.testId, result: "failed", error: "got 49", ranVersions: [again.ranVersions[0]!] });
-  const v2 = await s.rec.saveTest({ projectId: s.projectId, name: "armor test", code: "expect(51)" });
-  await s.rec.recordTestRun({ ...again, testId: v2, result: "passed" });
-  await s.rec.recordTestRun({ ...again, testId: v2, result: "could not check", error: "no screen" });
-  await s.rec.recordTestRun({ ...again, testId: v2, result: "passed" });
+  await s.old.testRun({ ...again, testId: s.testId, result: "failed", error: "got 49", ranVersions: [again.ranVersions[0]!] });
+  const v2 = await s.old.test(s.projectId, s.runId, "expect(51)", 2);
+  await s.old.testRun({ ...again, testId: v2, result: "passed" });
+  await s.old.testRun({ ...again, testId: v2, result: "could not check", error: "no screen" });
+  await s.old.testRun({ ...again, testId: v2, result: "passed" });
   const runs = await s.ask.itemHistory(s.projectId, "S1");
   assert.deepEqual(runs.map((r) => r.meaning), [
     "First run",
@@ -185,24 +220,8 @@ test("changing only a constant makes the proof old", async () => {
   await s.db.close();
 });
 
-test("skipped steps are refused and leave nothing behind", async () => {
-  const s = await sample();
-  await s.scan("a");
-  await assert.rejects(s.build(), /isn't approved/);
-  await assert.rejects(s.rec.decideScope(s.scopeId, { approved: false, by: "Sam" }), /needs a reason/);
-  await s.rec.decideScope(s.scopeId, { approved: true, by: "Sam" });
-  const sub = await s.rec.startRun({ projectId: s.projectId, parentRunId: s.runId, agent: "helper", task: "x" });
-  await assert.rejects(s.rec.recordBuild({ runId: sub, scopeId: s.scopeId, location: "/", whatChanged: "x", why: "x", knownGaps: "x" }), /subagent/);
-  const outputId = await s.build();
-  await assert.rejects(s.rec.recordTestRun({ outputId, itemId: s.itemIds[0]!, result: "passed" }), /needs a test/);
-  await s.build();
-  await s.build();
-  await assert.rejects(s.build(), /3 tries/);
-  await s.db.close();
-
+test("a document that can't be split is refused, and nothing is saved before approval", async () => {
   const f = await finished();
-  await assert.rejects(f.write(), /S2 not checked/);
-  await f.byHand();
   await assert.rejects(f.write((t) => t.replace("[[LEDGER", " [[LEDGER")), /not a valid mark/);
   const documentId = await f.write();
   const count = () => f.db.tx((q) => q("SELECT (SELECT count(*) FROM doc_entries)::INTEGER AS e, (SELECT count(*) FROM documents)::INTEGER AS d"));
@@ -219,7 +238,7 @@ test("a failed write undoes itself without touching work queued beside it", asyn
     await q("UPDATE projects SET name = 'broken'");
     throw new Error("stop");
   });
-  const good = s.rec.startRun({ projectId: s.projectId, agent: "claude", task: "beside" });
+  const good = s.old.startRun({ projectId: s.projectId, task: "beside" });
   await assert.rejects(bad, /stop/);
   await good;
   const [row] = await s.db.tx((q) => q("SELECT name, (SELECT count(*) FROM agent_runs)::INTEGER AS runs FROM projects"));
