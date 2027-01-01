@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -53,10 +53,10 @@ async function scannerFor(unity: string) {
 
 export type Scan = { pieces: Piece[]; links: Link[]; languages: string[]; notes: string[] };
 
-/** Reads the project's code. */
-export async function scanCode(folder: string): Promise<Scan> {
+/** Reads the project's code. Only with a person's yes does it use the tool for Rust, which runs the project's build scripts. */
+export async function scanCode(folder: string, mayRun = false): Promise<Scan> {
   if (existsSync(path.join(folder, "ProjectSettings/ProjectVersion.txt"))) return scanUnity(folder);
-  const { stdout } = await run(process.execPath, ["--max-old-space-size=4096", path.join(pluginDir, "scanner/files.mjs"), folder, JSON.stringify({ wrap: wrap(folder) })], {
+  const { stdout } = await run(process.execPath, ["--max-old-space-size=4096", path.join(pluginDir, "scanner/files.mjs"), folder, JSON.stringify({ wrap: mayRun ? wrap(folder) : [], rust: mayRun })], {
     cwd: pluginDir, maxBuffer: 1024 ** 3, timeout: 10 * 60_000, env: { ...withoutKeys(), ELECTRON_RUN_AS_NODE: "1" },
   }).catch((e) => { throw new Error(e.stderr?.trim().split("\n").slice(0, 5).join("\n") || e.message); });
   const found = JSON.parse(stdout) as { pieces: Piece[]; links: [number, number, string][]; languages: string[]; notes: string[]; byName: number };
@@ -67,9 +67,25 @@ export async function scanCode(folder: string): Promise<Scan> {
   };
 }
 
-/** Reading a Rust project runs its build scripts. */
-export const runsOnScan = async (folder: string) =>
-  existsSync(path.join(folder, "Cargo.toml")) || (await readdir(folder, { withFileTypes: true })).some((e) => e.isDirectory() && existsSync(path.join(folder, e.name, "Cargo.toml")));
+/** Whether reading it with a yes would run its build scripts. Looks as deep as the scanner does. */
+export const runsOnScan = async (folder: string, depth = 0): Promise<boolean> => {
+  if (existsSync(path.join(folder, "Cargo.toml"))) return true;
+  if (depth === 2) return false;
+  for (const e of await readdir(folder, { withFileTypes: true })) if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules" && (await runsOnScan(path.join(folder, e.name), depth + 1).catch(() => false))) return true;
+  return false;
+};
+
+/** The projects whose build scripts a person let run. Asked at each scan, because code can come to a project later. */
+export function createTrust(file = path.join(DATA_DIR, "may-run.json")) {
+  const read = (): string[] => { try { return JSON.parse(readFileSync(file, "utf8")) as string[]; } catch { return []; } };
+  return {
+    known: () => existsSync(file),
+    has: (folder: string) => read().includes(folder),
+    set(folders: string[]) { writeFileSync(file, JSON.stringify([...new Set(folders)])); },
+    add(folder: string) { if (!read().includes(folder)) this.set([...read(), folder]); },
+    remove(folder: string) { if (read().includes(folder)) this.set(read().filter((f) => f !== folder)); },
+  };
+}
 
 /** Unity projects are read with the compiler and the settings Unity itself uses. That compiles them, so broken code always throws. */
 async function scanUnity(folder: string): Promise<Scan> {

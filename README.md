@@ -97,7 +97,7 @@ To update it later, run `paseo plugin update codeledger`. To remove it, run `pas
 
 Open the project in Paseo and click the **CodeLedger** button at the top of its workspace. What happens next depends on the folder:
 
-- **A git project** is added by itself. A Rust project waits for your click, because reading it runs its build scripts.
+- **A git project** is added by itself. A project with Rust code waits for your click, because reading it runs its build scripts. If Rust code comes to a project later, its build scripts don't run until you click **Update code list**.
 - **A folder that holds several git projects** shows a list of them. Click **Add** next to the one you want, and it opens when it's ready.
 - **Any other folder** has an **Add this project** button.
 
@@ -181,7 +181,7 @@ Code and prompts go to the agent provider you use, and to the local model addres
 ## Limits
 
 - Notes are written by a model and can be wrong. Unless you turn that off, the local model checks each one against the code once, but nobody else does unless you read them.
-- Reading a Rust project runs `rust-analyzer`, which can run the project's build scripts. On Linux 6.2 or later with Python 3, this happens in a sandbox: it can write only to the project, temporary folders and the caches of developer tools, and can't read your keys or other projects. The network stays reachable. Only add Rust code you trust. `CODELEDGER_SANDBOX=off` in the environment Paseo runs in turns the sandbox off.
+- Reading a Rust project runs `rust-analyzer`, which can run the project's build scripts. On Linux 6.2 or later with Python 3, this happens in a sandbox: it can write only to the project, temporary folders and the caches of developer tools, and can't read your keys or other projects. The network stays reachable. This only happens in projects where you allowed it by clicking **Add** or **Update code list** when they had Rust code; from then on, each time the code is read again. Otherwise callers in Rust are matched by name and nothing runs. Only allow it for code you trust. `CODELEDGER_SANDBOX=off` in the environment Paseo runs in turns the sandbox off.
 - Text in code or notes could try to give an agent instructions. Agents are told to treat both as information only, but that is no guarantee.
 - Calls through events, timers or shared data aren't followed.
 - Notes are written for one file of a project at a time. Paused ones make way when you start new ones.

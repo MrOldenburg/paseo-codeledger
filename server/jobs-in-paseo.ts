@@ -16,7 +16,7 @@ import { createNotes, outdated } from "./notes";
 import { checkPlan } from "./plan";
 import { worksIn } from "./project";
 import { createRecords, waits, WHOLE } from "./records";
-import { scanCode } from "./scan";
+import { createTrust, scanCode } from "./scan";
 
 const LABEL = "codeledger/job";
 const by = userInfo().username;
@@ -29,14 +29,14 @@ export async function createJobsInPaseo(server: PluginServerContext, db: Db) {
   let set: LocalModel = first.status === "ready" ? first.values : modelSettings.schema.parse({});
   const records = createRecords(db);
   const answers = createAnswers(db);
-  const local = createLocal(() => set);
+  const local = createLocal(() => set), trust = createTrust();
   /** Why a file was last changed. Gone after a restart: then the note says what the code shows. */
   const reasons = new Map<string, string>();
   /** Notes renewed in the background tell nobody. */
   const silent = new Set<string>();
   const jobs: Jobs = createJobs({
     records, approveUnread: UNREAD,
-    scan: scanCode, most: () => set,
+    scan: (folder) => scanCode(folder, trust.has(folder)), most: () => set,
     async turn(job, message, again, stop) {
       // It gets text and gives text. It has no tools, so it can't open a file or run a command.
       if (job.model === LOCAL)

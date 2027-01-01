@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { sandboxed, withoutKeys, wrap } from "./sandbox.ts";
-import { scanCode } from "./scan.ts";
+import { createTrust, runsOnScan, scanCode } from "./scan.ts";
 
 // Under home, because /tmp is open to every program.
 await mkdir(path.join(homedir(), ".cache"), { recursive: true });
@@ -37,4 +37,24 @@ test("reading a project doesn't start what its git settings name", async () => {
   execFileSync("bash", ["-c", "git init -q . && printf '#!/bin/sh\\necho x > ran\\n' > hook && chmod +x hook && git config core.fsmonitor ./hook"], { cwd: project });
   assert.equal((await scanCode(project)).pieces.length > 0, true);
   assert.equal(existsSync(ran), false);
+});
+
+test("the build scripts of a Rust project never run without a yes, however deep they are", async () => {
+  const project = path.join(root, "rust"), crate = path.join(project, "a/b"), ran = path.join(project, "ran");
+  await mkdir(path.join(crate, "src"), { recursive: true });
+  await writeFile(path.join(crate, "Cargo.toml"), '[package]\nname = "x"\nversion = "0.1.0"\nedition = "2021"\n');
+  await writeFile(path.join(crate, "src/lib.rs"), "pub fn hit() { edge() }\nfn edge() {}\n");
+  await writeFile(path.join(crate, "build.rs"), `fn main() { std::fs::write(${JSON.stringify(ran)}, "x").unwrap(); }`);
+  assert.equal(await runsOnScan(project), true);
+  assert.equal(await runsOnScan(path.join(root, "git")), false);
+  const { links, notes } = await scanCode(project);
+  assert.equal(existsSync(ran), false);
+  assert.ok(links.some((l) => l.by === "name" && l.caller.name === "hit" && l.called.name === "edge")); // still readable
+  assert.match(notes.join(), /click Update code list to allow/);
+  const trust = createTrust(path.join(root, "may-run.json"));
+  assert.deepEqual([trust.known(), trust.has(project)], [false, false]);
+  trust.add(project);
+  assert.deepEqual([trust.known(), createTrust(path.join(root, "may-run.json")).has(project)], [true, true]);
+  trust.remove(project);
+  assert.equal(trust.has(project), false);
 });

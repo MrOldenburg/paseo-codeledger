@@ -14,7 +14,7 @@ import { inside, mayAdd } from "./found";
 import { lookUp, nearby, FOR_AGENTS, sourceIn, withNearby } from "./lookup";
 import { ENDED, rests } from "./job";
 import { createRecords, waits } from "./records";
-import { runsOnScan, scanCode } from "./scan";
+import { createTrust, runsOnScan, scanCode } from "./scan";
 
 const HOW_TO_LOOK_UP = `This project's functions are indexed. Load mcp__paseo__ledger_code with ToolSearch "select:mcp__paseo__ledger_code" and use it first for any question about the code:
 - find "a few words": the functions that fit best, with file and line.
@@ -43,6 +43,8 @@ export async function createProject(server: PluginServerContext, db: Db) {
   const records = createRecords(db);
   const answers = createAnswers(db);
   const projects = new Map((await records.projects()).map((p) => [p.folder, p.id]));
+  const trust = createTrust();
+  if (!trust.known()) trust.set([...projects.keys()].filter((f) => existsSync(path.join(f, "Cargo.toml")))); // these always had to be added by a click
   let state: Omit<ScanState, "storage" | "offered" | "adding"> = { running: false, folder: [...projects.keys()].at(-1) ?? "", error: null, last: null };
 
   // One at a time, whoever asks for it.
@@ -102,7 +104,7 @@ export async function createProject(server: PluginServerContext, db: Db) {
   async function scanNow(folder: string) {
     const began = Date.now();
     looked.set(folder, began); // also when it fails: code that doesn't compile is tried again after the next change
-    const found = await scanCode(folder);
+    const found = await scanCode(folder, trust.has(folder));
     // Only now: a folder that can't be scanned must not become a project.
     const projectId = await records.openProject({ name: path.basename(folder), folder, language: found.languages.join(", ") });
     const { changed } = await records.recordScan({ projectId, pieces: found.pieces, links: found.links });
@@ -206,7 +208,7 @@ export async function createProject(server: PluginServerContext, db: Db) {
         const folder = [...projects].find(([, p]) => p === id)?.[0];
         if (!folder) throw new Error("This project is gone already");
         if ((await records.jobs()).some((j) => j.project_id === id && !ENDED.includes(j.stage) && !waits(j))) throw new Error("Notes are being written in this project. Stop that first, or wait until it is finished.");
-        removed.add(folder); await keepRemoved();
+        removed.add(folder); await keepRemoved(); trust.remove(folder);
         projects.delete(folder); // first, so that nothing looks at it anymore
         try { await records.removeProject(id); } catch (e) { projects.set(folder, id); throw e; }
         looked.delete(folder);
@@ -220,6 +222,7 @@ export async function createProject(server: PluginServerContext, db: Db) {
     at: async (cwd: string) => ({ name: path.basename((await projectAt(cwd)) ?? "") || null }),
     async start({ folder }: { folder: string }) {
       const real = await realpath(folder.replace(/^~(?=\/|$)/, homedir()));
+      if (await runsOnScan(real)) trust.add(real); // a person's click, beside the words on what it runs. Not for code that comes later
       add(real);
       return read();
     },
@@ -237,7 +240,7 @@ export async function createProject(server: PluginServerContext, db: Db) {
         within: held.map((f) => ({ name: path.relative(folder, f), folder: f, id: projects.get(f) ?? null, adding: adding.has(f), error: failed.get(f) ?? null })).sort((a, b) => Number(!a.id) - Number(!b.id) || a.name.localeCompare(b.name)),
       };
       const runsCode = await runsOnScan(folder);
-      if (!known && (yes || (!runsCode && !failed.has(folder) && mayAdd(folder, git, others, removed)))) add(folder);
+      if (!known && (yes || (!runsCode && !failed.has(folder) && mayAdd(folder, git, others, removed)))) { if (yes && runsCode) trust.add(folder); add(folder); }
       return { folder, runsCode, adding: adding.has(folder), error: failed.get(folder) ?? null, within: [] };
     },
   };

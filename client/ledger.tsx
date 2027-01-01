@@ -130,7 +130,7 @@ function AddHere({ theme, workspaceId, pick }: Pick<PluginSurfaceProps, "theme">
     return (
       <View style={{ gap: 4, paddingVertical: 12 }}>
         <Text style={[text, { fontSize: 16 }]}>Choose a project</Text>
-        <Text style={[muted, { marginBottom: 8 }]}>These are the projects in {data.folder}. Adding one changes nothing in its code and uses no AI.</Text>
+        <Text style={[muted, { marginBottom: 8 }]}>These are the projects in {data.folder}. Adding one changes nothing in its code and uses no AI. Reading a Rust project runs its build scripts, as opening it in an editor does, so add one only if you trust its code.</Text>
         {says ? <Text style={text}>Error: {says}</Text> : null}
         {data.within.map((p) => (
           <View key={p.folder} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 6 }}>

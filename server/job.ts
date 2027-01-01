@@ -12,7 +12,7 @@ import type { scanCode } from "./scan.ts";
 export type Turn = { agentId: string | null; error: string | null; tokensIn: number; tokensOut: number };
 export type Deps = {
   records: Records;
-  scan: typeof scanCode;
+  scan: (folder: string) => ReturnType<typeof scanCode>;
   /** Sends a message to whoever writes, and waits for the end of the answer. */
   turn: (job: JobRow, message: string, again: boolean, stop: AbortSignal) => Promise<Turn>;
   cancel: (agentId: string) => Promise<void>;

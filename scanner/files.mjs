@@ -16,7 +16,7 @@ const run = promisify(execFile);
 const require = createRequire(import.meta.url);
 const root = process.argv[2];
 // What stands before a tool that can run code of the project.
-const { wrap = [] } = JSON.parse(process.argv[3] ?? "{}");
+const { wrap = [], /* a person said yes to running its build scripts */ rust = false } = JSON.parse(process.argv[3] ?? "{}");
 const SKIP = new Set(["node_modules", "target", "dist", "build", "out", "vendor", "venv", ".venv", "env", "site-packages", "__pycache__", "Library", "Temp", "obj", "bin", "coverage", "third_party"]);
 const BIGGEST = 1024 * 1024;
 const MOST_FILES = 20000;
@@ -232,12 +232,13 @@ function placesWith(name) {
 const has = (...ext) => seen.some((s) => ext.includes(s.file.split(".").pop()));
 const bin = (name) => { const dir = path.dirname(require.resolve(`@sourcegraph/${name}/package.json`)); const b = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")).bin; return path.join(dir, typeof b === "string" ? b : Object.values(b)[0]); };
 const TOOLS = [
-  { by: "rust-analyzer", when: () => has("rs"), at: () => placesWith("Cargo.toml"), cmd: (dir, out) => ((all) => [all[0], all.slice(1)])([...wrap, "rust-analyzer", "scip", dir, "--output", out]) },
+  { by: "rust-analyzer", when: () => rust && has("rs"), at: () => placesWith("Cargo.toml"), cmd: (dir, out) => ((all) => [all[0], all.slice(1)])([...wrap, "rust-analyzer", "scip", dir, "--output", out]) },
   { by: "scip-typescript", when: () => has("ts", "tsx"), at: () => placesWith("tsconfig.json"), cmd: (dir, out) => [process.execPath, ["--max-old-space-size=4096", bin("scip-typescript"), "index", "--cwd", dir, "--output", out, "--no-progress-bar"]] },
   { by: "scip-python", when: () => has("py"), at: () => [""], cmd: (dir, out) => [process.execPath, ["--max-old-space-size=4096", bin("scip-python"), "index", ".", "--project-name", "p", "--project-version", "0", "--output", out, "--quiet"]] },
 ];
 const temp = await mkdtemp(path.join(tmpdir(), "codeledger-links-"));
 const exact = new Set();
+if (!rust && has("rs") && placesWith("Cargo.toml").length) notes.push("Links in Rust are matched by name, because exact ones need the project's build scripts to run. If you trust this code, click Update code list to allow that");
 try {
   await Promise.all(TOOLS.filter((t) => t.when()).flatMap((t) => t.at().map(async (place, i) => {
     const out = path.join(temp, `${t.by}-${i}.scip`);

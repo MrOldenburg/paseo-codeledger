@@ -81,7 +81,7 @@ export function ScanPanel({ theme, follow }: Pick<PluginSurfaceProps, "theme"> &
       ))}
       <TextInput accessibilityLabel="Project folder" value={typed} placeholder="Add another folder, such as ~/Projects/my-app" placeholderTextColor={theme.colors.foregroundMuted} onChangeText={setTyped} autoCapitalize="none" autoCorrect={false} style={[text, box]} />
       <Button theme={theme} label="Add project" off={off} onPress={() => run.mutate(typed)} />
-      <Text style={muted}>When code has changed, in a chat or in another program, its list is updated by itself. That changes nothing in the code and uses no AI. For a Rust project it runs the project's build scripts, as an editor does: add only those you trust. Everything is kept in {scan.data?.storage ?? "..."}.</Text>
+      <Text style={muted}>When code has changed, in a chat or in another program, its list is updated by itself. That changes nothing in the code and uses no AI. Adding or updating a Rust project by a click lets its build scripts run from then on, as an editor does: do that only if you trust its code. Everything is kept in {scan.data?.storage ?? "..."}.</Text>
       {error ? <Text style={text}>Error: {error}</Text> : null}
       {last && !busy ? (
         <Text style={text}>

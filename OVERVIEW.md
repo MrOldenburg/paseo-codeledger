@@ -38,7 +38,7 @@ The local model gets text and sends text back. It has no tools, so it can't run 
 - If you choose Claude for the notes, it runs as an agent that may read and search files. CodeLedger refuses every other request it makes.
 - Stores copies of that code, with old versions, in one database file in your home folder, which it creates by itself. Removing the plugin leaves the file.
 - Sends code and prompts to the agent provider you use, and to the local model address if you set one. It sends nothing anywhere else.
-- Runs language tools. For Rust these can run the project's build scripts, so a Rust project is only added after you agree. On Linux 6.2 or later with Python 3 this is sandboxed: it writes only to the project, temporary folders and tool caches, and can't read keys or other projects in your home folder. Elsewhere it runs with your user's rights.
+- Runs language tools. For Rust these can run the project's build scripts, so they only run in projects where you agreed by a click. Without it, Rust callers are matched by name. On Linux 6.2 or later with Python 3 this is sandboxed: it writes only to the project, temporary folders and tool caches, and can't read keys or other projects in your home folder. Elsewhere it runs with your user's rights.
 - Allows its own read-only lookup tool without asking each time.
 
 ## Limits

@@ -25,7 +25,7 @@ What this saves is in [measurements.md](measurements.md).
 | **Claude, if chosen for the notes** | The list of functions | Read and search files, look up code and hand in the document. CodeLedger refuses every other request. |
 | **CodeLedger** | The project folders you added | Read code, run the language tools that find links, and write its own database |
 
-`rust-analyzer` can run build scripts of the project. So a Rust project waits for a click, and `scanner/sandbox.py` wraps the tool in Landlock rules, which need no rights to set up. It lists what may be read in the home folder rather than what may not.
+`rust-analyzer` can run build scripts of the project. So a project with Rust code waits for a click, and each scan asks `createTrust` in `server/scan.ts` whether there was one. Without it `rust-analyzer` isn't started, also when Rust code comes to a project later. And `scanner/sandbox.py` wraps the tool in Landlock rules, which need no rights to set up. It lists what may be read in the home folder rather than what may not.
 
 Earlier versions had coding jobs, in which an agent changed code and commands were run. They are gone. Their records are still shown. So is the box for questions to the local model: a chat does that.
 
